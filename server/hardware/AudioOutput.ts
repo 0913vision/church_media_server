@@ -5,6 +5,8 @@ export interface AudioOutput {
   setVolume(volume: number): void;
   /** A fade covers a cut, so none from a beginning but for the app's songs; onSounding runs as sound starts. */
   resume(fade?: boolean, onSounding?: () => void, durationMs?: number): Promise<void>;
+  /** How long a fade in takes now; an admin sets it */
+  fadeInMs(): number;
   /** Always fades but for music at its own end, which has nothing to cover, or a notice cut short. */
   pause(fade?: boolean, durationMs?: number): Promise<void>;
   /** Whether the deck is past the opening of what it holds, so starting it is a cut */

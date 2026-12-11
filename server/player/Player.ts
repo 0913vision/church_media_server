@@ -2,7 +2,7 @@ import { PlaybackState, MuteState } from '../protocol.ts';
 import type { DeckSource } from '../protocol.ts';
 import type { SongId } from '../constants/songs.ts';
 import type { PlayerConfig } from '../constants/playerConfig.ts';
-import { PLAYER_TIMING } from '../constants/playerConfig.ts';
+import { PLAYER_TIMING, VOLUME_MOVES } from '../constants/playerConfig.ts';
 import type { AudioOutput } from '../hardware/AudioOutput.ts';
 import type { PersistedState } from '../state/StateStore.ts';
 import { dbFromLevel } from '../hardware/loudness.ts';
@@ -20,6 +20,8 @@ class Player {
   private loop = true;
   /** When the panel's song last stopped sounding; null while it plays, or before it ever has. */
   private silentSince: number | null = null;
+  /** A volume move under way, stepping until it lands or something else moves the deck. */
+  private moving: NodeJS.Timeout | undefined;
 
   /** songVolumeOf is asked each time rather than held, so a level someone adjusts applies at the next selection. */
   constructor(
@@ -73,10 +75,49 @@ class Player {
   }
 
   setVolume(volume: number): void {
-    this.state.serverVolume = volume;
-    this.liveVolume = volume;
-    this.device.setVolume(this.isMuted() ? 0 : volume);
+    this.stopMove();
+    this.applyVolume(volume);
     this.persist(this.snapshot());
+  }
+
+  private applyVolume(volume: number): void {
+    this.state.serverVolume = Math.round(volume);
+    this.liveVolume = Math.round(volume);
+    this.device.setVolume(this.isMuted() ? 0 : volume);
+  }
+
+  /**
+   * Slides the volume to a level over a stretch of time, evenly along the 0-100 scale, which is the fader's shape.
+   *
+   * Note(yoochan.kim): a hand on a fader, kept as a preset (the user's list, 2026-12). `told` hears each whole level it
+   * passes; a volume write, a song change or the deck being taken stops it where it is.
+   */
+  moveVolume(move: { to: number; overMs: number }, told: (volume: number) => void): void {
+    this.stopMove();
+    const from = this.liveVolume;
+    const started = this.timing.now();
+    log.info('player', null, 'Volume moving', { from, to: move.to, over: `${move.overMs}ms` });
+    const step = (): void => {
+      const done = move.overMs <= 0 ? 1 : Math.min(1, (this.timing.now() - started) / move.overMs);
+      const before = this.liveVolume;
+      this.applyVolume(from + (move.to - from) * done);
+      if (this.liveVolume !== before) told(this.liveVolume);
+      if (done < 1) return;
+      this.stopMove();
+      this.persist(this.snapshot());
+      log.info('player', null, 'Volume moved', { volume: this.liveVolume });
+    };
+    this.moving = setInterval(step, VOLUME_MOVES.STEP_MS);
+    step();
+  }
+
+  private stopMove(): void {
+    if (this.moving) clearInterval(this.moving);
+    this.moving = undefined;
+  }
+
+  fadeInMs(): number {
+    return this.device.fadeInMs();
   }
 
   // --- state ---
@@ -160,6 +201,7 @@ class Player {
   }
 
   async changeSong(newSong: SongId): Promise<void> {
+    this.stopMove();
     const currentSong = this.state.currentSong;
     const wasPlaying = this.isPlaying();
 
@@ -214,6 +256,7 @@ class Player {
 
   /** Apart from playTrackAt: a fade takes seconds, and the caller works out where its timeline is after it. */
   async takeDeck(fade = true): Promise<void> {
+    this.stopMove();
     // Note(yoochan.kim): captured once, since a track's position must never be written into a song's memory.
     if (!this.trackMode) {
       log.info('player', null, 'Deck taken from the song', {
@@ -328,6 +371,7 @@ class Player {
 
   async restoreSong(fade = true): Promise<void> {
     if (!this.trackMode) return;
+    this.stopMove();
 
     const wasPlaying = this.isPlaying();
     try {

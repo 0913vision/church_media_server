@@ -4,7 +4,9 @@ import { SOCKET_CONFIG } from './constants/socketConfig.ts';
 import type { SocketData } from './constants/socketConfig.ts';
 import type { ClientToServerEventsUnsafe, DeskNote, ServerToClientEvents } from './protocol.ts';
 import { DEVICE_CONFIG } from './constants/deviceConfig.ts';
-import { INITIAL_PLAYER_CONFIG, PLAYER_TIMING } from './constants/playerConfig.ts';
+import { INITIAL_PLAYER_CONFIG, PLAYER_TIMING, VOLUME_MOVES } from './constants/playerConfig.ts';
+import DeckSettings from './player/DeckSettings.ts';
+import type { DeckSettingsValues } from './player/DeckSettings.ts';
 import type { PlayerConfig } from './constants/playerConfig.ts';
 import { PlaybackState } from './protocol.ts';
 import Player from './player/Player.ts';
@@ -122,11 +124,25 @@ class MediaServer {
     };
     let deskJournal: readonly DeskJournalEntry[] = restored?.deskJournal ?? [];
     let deskNotes: readonly DeskNote[] = restored?.deskNotes ?? [];
-    const persist = (): void => stateStore.save({ ...preferences, clockOffsetSec: clock.offset(), deskJournal, deskNotes });
+    // Note(yoochan.kim): a file from before these settings is filled in by the store, so this fallback is a missing file's.
+    let deckValues: DeckSettingsValues = {
+      fadeInMs: restored?.fadeInMs ?? DEVICE_CONFIG.FADE_IN_MS,
+      fadeOutMs: restored?.fadeOutMs ?? DEVICE_CONFIG.FADE_OUT_MS,
+      volumePresets: restored?.volumePresets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
+    };
+    const persist = (): void => stateStore.save({
+      ...preferences, clockOffsetSec: clock.offset(), deskJournal, deskNotes, ...deckValues,
+    });
     clock.onChange(persist);
+    const deckSettings = new DeckSettings(deckValues, (values) => {
+      deckValues = values;
+      persist();
+    });
 
     const player = new Player(
-      new AudioDevice(new MpvClient(), initialConfig.currentSong, trackLibrary.songFiles()),
+      new AudioDevice(new MpvClient(), initialConfig.currentSong, trackLibrary.songFiles(), () => ({
+        inMs: deckSettings.get().fadeInMs, outMs: deckSettings.get().fadeOutMs,
+      })),
       initialConfig,
       (song) => trackLibrary.volumeOf(song),
       (snapshot) => {
@@ -140,8 +156,8 @@ class MediaServer {
       volume: initialConfig.serverVolume,
       mute: initialConfig.muted,
       at: 'every song at its beginning',
-      fadeIn: `${DEVICE_CONFIG.FADE_IN_MS}ms from ${DEVICE_CONFIG.FADE_EDGE_DB} dB`,
-      fadeOut: `${DEVICE_CONFIG.FADE_OUT_MS}ms to ${DEVICE_CONFIG.FADE_EDGE_DB} dB`,
+      fadeIn: `${deckValues.fadeInMs}ms from ${DEVICE_CONFIG.FADE_EDGE_DB} dB`,
+      fadeOut: `${deckValues.fadeOutMs}ms to ${DEVICE_CONFIG.FADE_EDGE_DB} dB`,
     });
 
     const adminSessionManager = new AdminSessionManager();
@@ -207,6 +223,7 @@ class MediaServer {
       adminSession,
       clock,
       levelMatcher,
+      deckSettings,
     };
 
     this.pingInterval = setInterval(() => {

@@ -528,7 +528,7 @@ class FlowRunner {
 
     await this.sleepUntil(new Date(join.at));
     const sounded: { at?: number } = {};
-    const fadeMs = Math.min(DEVICE_CONFIG.FADE_IN_MS, (track.durationSec - seekSec) * 1000);
+    const fadeMs = Math.min(this.player.fadeInMs(), (track.durationSec - seekSec) * 1000);
     const started = await this.withAudio(() => this.player.play({ fadeMs, onSounding: () => { sounded.at = this.clock.now().getTime(); } }));
     if (!started) {
       log.error('flow', null, 'Could not take the audio device to start a track', { track: track.id });

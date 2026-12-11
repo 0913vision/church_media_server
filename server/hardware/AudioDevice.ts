@@ -17,6 +17,10 @@ class AudioDevice implements AudioOutput {
     private readonly mpv: MpvClient,
     private readonly initialSong: SongId,
     playlist: Record<SongId, string>,
+    /** Asked at each fade, so a length an admin sets applies from the next one. */
+    private readonly fades: () => { inMs: number; outMs: number } = () => ({
+      inMs: DEVICE_CONFIG.FADE_IN_MS, outMs: DEVICE_CONFIG.FADE_OUT_MS,
+    }),
   ) {
     this.playlist = { ...playlist };
     this.currentSongTimes = Object.fromEntries(Object.keys(playlist).map((song) => [song, 0]));
@@ -114,7 +118,11 @@ class AudioDevice implements AudioOutput {
     await this.delay(durationMs - t);
   }
 
-  async pause(fade = true, durationMs: number = DEVICE_CONFIG.FADE_OUT_MS): Promise<void> {
+  fadeInMs(): number {
+    return this.fades().inMs;
+  }
+
+  async pause(fade = true, durationMs: number = this.fades().outMs): Promise<void> {
     if (!fade) {
       this.mpv.setProperty("pause", "yes");
       return;
@@ -124,7 +132,7 @@ class AudioDevice implements AudioOutput {
     this.setDb(dbFromLevel(this.level));
   }
 
-  async resume(fade = true, onSounding?: () => void, durationMs: number = DEVICE_CONFIG.FADE_IN_MS): Promise<void> {
+  async resume(fade = true, onSounding?: () => void, durationMs: number = this.fades().inMs): Promise<void> {
     if (!fade) {
       this.mpv.setProperty("pause", "no");
       onSounding?.();
@@ -275,7 +283,7 @@ class AudioDevice implements AudioOutput {
     }
 
     // Note(yoochan.kim): joined part-way the fade covers a cut, but never past the end, or the next thing starts late.
-    await this.resume(joined, undefined, Math.min(DEVICE_CONFIG.FADE_IN_MS, fadeLimitMs));
+    await this.resume(joined, undefined, Math.min(this.fades().inMs, fadeLimitMs));
   }
 }
 

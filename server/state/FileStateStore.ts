@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDeskUser, isMuteState } from '../protocol.ts';
+import { ATTRIBUTES, isDeskUser, isMuteState } from '../protocol.ts';
+import { DEVICE_CONFIG } from '../constants/deviceConfig.ts';
+import { VOLUME_MOVES } from '../constants/playerConfig.ts';
+import { asVolumePresets } from '../player/volumeMoves.ts';
+import type { DeckSettingsValues } from '../player/DeckSettings.ts';
 import type { DeskNote } from '../protocol.ts';
 import { log } from '../utils/logger.ts';
 import { errorMessage } from '../utils/errors.ts';
@@ -35,6 +39,7 @@ class FileStateStore implements StateStore {
         clockOffsetSec: typeof offset === 'number' && Number.isFinite(offset) ? offset : 0,
         deskJournal: this.deskJournal((parsed as Record<string, unknown>).deskJournal),
         deskNotes: this.deskNotes((parsed as Record<string, unknown>).deskNotes),
+        ...this.deckSettings(parsed as Record<string, unknown>),
       };
     } catch (error) {
       log.error('stateStore', null, 'Failed to read persisted state', { error: errorMessage(error) });
@@ -70,6 +75,28 @@ class FileStateStore implements StateStore {
     if (Array.isArray(value) && value.every(isEntry)) return value;
     log.error('stateStore', null, 'Desk journal unreadable; the desk may not be where it was', { filePath: this.filePath });
     return [];
+  }
+
+  /**
+   * A file from before these settings existed holds none, so the fades are the lengths the room had (2.0s in, 2.5s out)
+   * and the presets the user's own examples; one out of range or damaged is reported and replaced the same way.
+   */
+  private deckSettings(parsed: Record<string, unknown>): DeckSettingsValues {
+    const fade = (value: unknown, range: { min: number; max: number }, fallback: number, name: string): number => {
+      if (value === undefined) return fallback;
+      if (typeof value === 'number' && Number.isInteger(value) && value >= range.min && value <= range.max) return value;
+      log.error('stateStore', null, 'A fade length unreadable; the usual one is used', { setting: name, value: String(value) });
+      return fallback;
+    };
+    const presets = parsed.volumePresets === undefined ? null : asVolumePresets(parsed.volumePresets);
+    if (parsed.volumePresets !== undefined && presets === null) {
+      log.error('stateStore', null, 'Volume presets unreadable; the first ones are used', { filePath: this.filePath });
+    }
+    return {
+      fadeInMs: fade(parsed.fadeInMs, ATTRIBUTES.fadeInMs.range, DEVICE_CONFIG.FADE_IN_MS, 'fadeInMs'),
+      fadeOutMs: fade(parsed.fadeOutMs, ATTRIBUTES.fadeOutMs.range, DEVICE_CONFIG.FADE_OUT_MS, 'fadeOutMs'),
+      volumePresets: presets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
+    };
   }
 
   /** A file from before notes existed has none; a damaged list is reported and dropped like the journal. */

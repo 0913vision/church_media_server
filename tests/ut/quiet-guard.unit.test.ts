@@ -28,7 +28,7 @@ const LEVEL = 47;
 function rig(deckIsTaken = (): boolean => false) {
   const device = {
     setVolume: () => {}, resume: async (_f?: boolean, onSounding?: () => void) => { onSounding?.(); }, pause: async () => {},
-    isPartWay: () => false, position: () => 0, captureSongTime: () => {}, forgetSongTime: () => {}, setLoop: () => {},
+    isPartWay: () => false, fadeInMs: () => 2000, position: () => 0, captureSongTime: () => {}, forgetSongTime: () => {}, setLoop: () => {},
     hasEnded: () => false, playFileAt: async () => {}, loadFile: () => {}, cueFileAt: async () => {}, queueFile: () => {},
     clearQueue: () => {}, playingFile: () => null, loadSong: () => {}, loadLastSongTime: async () => {},
   } satisfies AudioOutput;

@@ -330,6 +330,17 @@ export interface DeskUse {
 }
 
 /**
+ * A volume move: to a level over a stretch of time, the way a hand slides a fader. The
+ * level changes evenly along the volume's own 0-100 scale, which is the fader's shape.
+ */
+export interface VolumeMove {
+  /** The level it ends at, 0-100, a whole number */
+  to: number;
+  /** How long the move takes, in milliseconds, 0 to 60000; 0 is at once */
+  overMs: number;
+}
+
+/**
  * One part of the X32 the server has set aside: while it uses it, and if the desk did
  * not take its old values back when it finished, until it does. Every setting it
  * changed goes back to what it held before, whatever anyone moved meanwhile.
@@ -879,6 +890,23 @@ export const ATTRIBUTES = {
    * level measurement set it, and dismissDeskNote sets a note aside.
    */
   deskUse: { access: 'ro' },
+  /**
+   * How long a fade in takes, in milliseconds: the deck's play, and a run joining a
+   * track part-way. Set by an admin within its range and kept across restarts; a fade
+   * already under way keeps the length it began with.
+   */
+  fadeInMs: { access: 'rw', permission: 'admin', range: { min: 500, max: 10000 } },
+  /**
+   * How long a fade out takes, in milliseconds: the deck's pause, and the deck taken
+   * from a song that is playing. Set by an admin within its range and kept across
+   * restarts.
+   */
+  fadeOutMs: { access: 'rw', permission: 'admin', range: { min: 500, max: 10000 } },
+  /**
+   * Volume moves an admin keeps at hand, in the order to show them, at most 8 — each
+   * run with moveVolume. Kept across restarts.
+   */
+  volumePresets: { access: 'rw', permission: 'admin' },
 } as const;
 export type AttributeName = keyof typeof ATTRIBUTES;
 
@@ -1093,6 +1121,15 @@ export const COMMANDS = {
    * Refused with invalidValue for a note that is not there.
    */
   dismissDeskNote: { permission: 'admin' },
+  /**
+   * Move the volume to a level over a stretch of time, the way a hand slides a fader;
+   * the volume attribute follows it as it goes, and the level it ends at is kept like
+   * any volume write. A volume write meanwhile takes over and ends the move, as does a
+   * song change or anything taking the deck. Refused with flowActive or levelMatching
+   * while a run or a measurement has the deck, deviceBusy during a fade, and
+   * invalidValue for a move outside VolumeMove's ranges.
+   */
+  moveVolume: { permission: 'admin' },
 } as const;
 export type CommandName = keyof typeof COMMANDS;
 
@@ -1275,6 +1312,23 @@ export interface State {
    * level measurement set it, and dismissDeskNote sets a note aside.
    */
   deskUse: DeskUse;
+  /**
+   * How long a fade in takes, in milliseconds: the deck's play, and a run joining a
+   * track part-way. Set by an admin within its range and kept across restarts; a fade
+   * already under way keeps the length it began with.
+   */
+  fadeInMs: number;
+  /**
+   * How long a fade out takes, in milliseconds: the deck's pause, and the deck taken
+   * from a song that is playing. Set by an admin within its range and kept across
+   * restarts.
+   */
+  fadeOutMs: number;
+  /**
+   * Volume moves an admin keeps at hand, in the order to show them, at most 8 — each
+   * run with moveVolume. Kept across restarts.
+   */
+  volumePresets: VolumeMove[];
 }
 export type StatePatch = Partial<State>;
 
@@ -1289,6 +1343,9 @@ export type WriteRequest =
   | { field: 'song'; value: string }
   | { field: 'adminLock'; value: boolean }
   | { field: 'clockOffsetSec'; value: number }
+  | { field: 'fadeInMs'; value: number }
+  | { field: 'fadeOutMs'; value: number }
+  | { field: 'volumePresets'; value: VolumeMove[] }
   ;
 
 /** One invoke runs one command, so command and args stay in step. */
@@ -1315,6 +1372,7 @@ export type InvokeRequest =
   | { command: 'cancelLevelMatch'; args: Record<string, never> }
   | { command: 'revertLevelMatch'; args: Record<string, never> }
   | { command: 'dismissDeskNote'; args: { id: string } }
+  | { command: 'moveVolume'; args: { move: VolumeMove } }
   ;
 
 /** C2S event names */

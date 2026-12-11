@@ -12,6 +12,7 @@ import type AutoStarter from './schedule/AutoStarter.ts';
 import type AdminSession from './lock/AdminSession.ts';
 import type Clock from './clock/Clock.ts';
 import type LevelMatcher from './level/LevelMatcher.ts';
+import type DeckSettings from './player/DeckSettings.ts';
 
 /** Own module, so the attribute and command tables use it without importing the handlers that register them. */
 export interface ServerDeps {
@@ -37,4 +38,6 @@ export interface ServerDeps {
   clock: Clock;
   /** Measures a track on the desk and moves its level onto a target */
   levelMatcher: LevelMatcher;
+  /** How long the deck's fades take, and the volume moves an admin keeps */
+  deckSettings: DeckSettings;
 }

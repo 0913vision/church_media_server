@@ -56,6 +56,9 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `clockOffsetSec` | `number` (-3600–3600) | 읽기/쓰기 | admin | How far ahead of standard time the church clock runs, in seconds, kept to the millisecond — a correction set by pressing a key on the wall clock's flip is rarely a whole second. Negative means behind. Every instant on this wire is read against it, so writing it moves the whole schedule. Refused with adminLocked while the gate is held: a flow holds the gate for its whole run, which makes it impossible to move the clock out from under music that is already playing. Survives restarts. |
 | `console` | `ConsoleInput[]` | 읽기 전용 | — | The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face. |
 | `deskUse` | `DeskUse` | 읽기 전용 | — | What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside. |
+| `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
+| `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
+| `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts. |
 
 ## 명령 (인자를 받는 동작)
 
@@ -272,6 +275,16 @@ Set one desk note aside once a person has read it. It changes nothing on the des
 | --- | --- | --- |
 | `id` | `string` | Note id from the deskUse attribute |
 
+### `moveVolume`
+
+권한: admin
+
+Move the volume to a level over a stretch of time, the way a hand slides a fader; the volume attribute follows it as it goes, and the level it ends at is kept like any volume write. A volume write meanwhile takes over and ends the move, as does a song change or anything taking the deck. Refused with flowActive or levelMatching while a run or a measurement has the deck, deviceBusy during a fade, and invalidValue for a move outside VolumeMove's ranges.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `move` | `VolumeMove` |  |
+
 ## 열거형
 
 ### PlaybackState
@@ -454,6 +467,15 @@ What the server is doing with the X32 for itself, and what it keeps from earlier
 | --- | --- | --- |
 | `holds` | `DeskHold[]` | What it holds right now. Empty when it holds nothing. |
 | `notes` | `DeskNote[]` | Records of moves it has put back, oldest first. Empty when there are none. |
+
+### VolumeMove
+
+A volume move: to a level over a stretch of time, the way a hand slides a fader. The level changes evenly along the volume's own 0-100 scale, which is the fader's shape.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `to` | `number` | The level it ends at, 0-100, a whole number |
+| `overMs` | `number` | How long the move takes, in milliseconds, 0 to 60000; 0 is at once |
 
 ## 클라이언트 → 서버
 

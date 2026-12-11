@@ -251,6 +251,16 @@ class DeskUse(TypedDict):
     notes: list[DeskNote]  # Records of moves it has put back, oldest first. Empty when there are none.
 
 
+class VolumeMove(TypedDict):
+    """
+    A volume move: to a level over a stretch of time, the way a hand slides a
+    fader. The level changes evenly along the volume's own 0-100 scale, which
+    is the fader's shape.
+    """
+    to: float  # The level it ends at, 0-100, a whole number
+    overMs: float  # How long the move takes, in milliseconds, 0 to 60000; 0 is at once
+
+
 class DeskHoldHolding(TypedDict):
     """
     In use. A person at the desk should leave these strips alone until it
@@ -793,6 +803,9 @@ class State(TypedDict):
     clockOffsetSec: float  # How far ahead of standard time the church clock runs, in seconds, kept to the millisecond — a correction set by pressing a key on the wall clock's flip is rarely a whole second. Negative means behind. Every instant on this wire is read against it, so writing it moves the whole schedule. Refused with adminLocked while the gate is held: a flow holds the gate for its whole run, which makes it impossible to move the clock out from under music that is already playing. Survives restarts.
     console: list[ConsoleInput]  # The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face.
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
+    fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
+    fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
+    volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.
 
 
 class StatePatch(TypedDict, total=False):
@@ -817,6 +830,9 @@ class StatePatch(TypedDict, total=False):
     clockOffsetSec: float  # How far ahead of standard time the church clock runs, in seconds, kept to the millisecond — a correction set by pressing a key on the wall clock's flip is rarely a whole second. Negative means behind. Every instant on this wire is read against it, so writing it moves the whole schedule. Refused with adminLocked while the gate is held: a flow holds the gate for its whole run, which makes it impossible to move the clock out from under music that is already playing. Survives restarts.
     console: list[ConsoleInput]  # The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face.
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
+    fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
+    fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
+    volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.
 
 
 class WriteRequest(TypedDict):
@@ -1125,6 +1141,19 @@ class DismissDeskNoteArgs(TypedDict):
     id: str  # Note id from the deskUse attribute
 
 
+class MoveVolumeArgs(TypedDict):
+    """
+    Move the volume to a level over a stretch of time, the way a hand slides a
+    fader; the volume attribute follows it as it goes, and the level it ends
+    at is kept like any volume write. A volume write meanwhile takes over and
+    ends the move, as does a song change or anything taking the deck. Refused
+    with flowActive or levelMatching while a run or a measurement has the
+    deck, deviceBusy during a fade, and invalidValue for a move outside
+    VolumeMove's ranges.
+    """
+    move: VolumeMove
+
+
 class InvokeRequest(TypedDict):
     """One invoke runs one command. See the *Args types for its arguments."""
     command: str
@@ -1152,6 +1181,9 @@ ATTRIBUTES: dict[str, dict] = {
     "clockOffsetSec": {"access": "rw", "permission": "admin", "range": (-3600, 3600)},
     "console": {"access": "ro"},
     "deskUse": {"access": "ro"},
+    "fadeInMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
+    "fadeOutMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
+    "volumePresets": {"access": "rw", "permission": "admin"},
 }
 
 COMMANDS: dict[str, dict] = {
@@ -1177,6 +1209,7 @@ COMMANDS: dict[str, dict] = {
     "cancelLevelMatch": {"permission": "admin"},
     "revertLevelMatch": {"permission": "admin"},
     "dismissDeskNote": {"permission": "admin"},
+    "moveVolume": {"permission": "admin"},
 }
 
 

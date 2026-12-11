@@ -209,6 +209,13 @@
         "holds": { "type": "DeskHold[]", "description": "What it holds right now. Empty when it holds nothing." },
         "notes": { "type": "DeskNote[]", "description": "Records of moves it has put back, oldest first. Empty when there are none." }
       }
+    },
+    "VolumeMove": {
+      "description": "A volume move: to a level over a stretch of time, the way a hand slides a fader. The level changes evenly along the volume's own 0-100 scale, which is the fader's shape.",
+      "fields": {
+        "to": { "type": "number", "description": "The level it ends at, 0-100, a whole number" },
+        "overMs": { "type": "number", "description": "How long the move takes, in milliseconds, 0 to 60000; 0 is at once" }
+      }
     }
   },
   "unions": {
@@ -707,6 +714,26 @@
       "description": "What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.",
       "type": "DeskUse",
       "access": "ro"
+    },
+    "fadeInMs": {
+      "description": "How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.",
+      "type": "number",
+      "access": "rw",
+      "permission": "admin",
+      "range": { "min": 500, "max": 10000 }
+    },
+    "fadeOutMs": {
+      "description": "How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.",
+      "type": "number",
+      "access": "rw",
+      "permission": "admin",
+      "range": { "min": 500, "max": 10000 }
+    },
+    "volumePresets": {
+      "description": "Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.",
+      "type": "VolumeMove[]",
+      "access": "rw",
+      "permission": "admin"
     }
   },
   "commands": {
@@ -848,6 +875,13 @@
       "permission": "admin",
       "args": {
         "id": { "type": "string", "description": "Note id from the deskUse attribute" }
+      }
+    },
+    "moveVolume": {
+      "description": "Move the volume to a level over a stretch of time, the way a hand slides a fader; the volume attribute follows it as it goes, and the level it ends at is kept like any volume write. A volume write meanwhile takes over and ends the move, as does a song change or anything taking the deck. Refused with flowActive or levelMatching while a run or a measurement has the deck, deviceBusy during a fade, and invalidValue for a move outside VolumeMove's ranges.",
+      "permission": "admin",
+      "args": {
+        "move": { "type": "VolumeMove" }
       }
     }
   },

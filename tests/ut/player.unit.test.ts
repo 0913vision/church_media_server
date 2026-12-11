@@ -24,6 +24,9 @@ class FakeAudioOutput implements AudioOutput {
   isPartWay(): boolean {
     return false;
   }
+  fadeInMs(): number {
+    return 2000;
+  }
   position(): number | null {
     return 0;
   }
@@ -205,5 +208,42 @@ describe('Where a song starts (unit)', () => {
     clock.now = 5000 + REWIND_AFTER_MS;
     await player.play();
     assert.deepStrictEqual(device.places.slice(-2), ['forget calm', 'load calm']);
+  });
+});
+
+describe('Moving the volume over time (unit)', () => {
+  test('slides evenly to the level, telling each whole step, and is kept once it lands', async () => {
+    const { device, player, saved, clock } = makePlayer({ ...BASE_CONFIG, serverVolume: 50 });
+    const told: number[] = [];
+    player.moveVolume({ to: 40, overMs: 200 }, (volume) => told.push(volume));
+    for (let ms = 0; ms <= 300; ms += 50) {
+      clock.now = ms;
+      await new Promise((resolve) => setTimeout(resolve, 55));
+    }
+    assert.equal(player.getVolume(), 40);
+    assert.equal(player.getUserVolume(), 40, 'the level it lands on is the panel\'s, like a volume write');
+    assert.ok(told.length >= 3 && told.every((volume, i) => i === 0 || volume < told[i - 1]!), `stepped down: ${told}`);
+    assert.equal(told.at(-1), 40);
+    assert.equal(device.lastVolume, 40);
+    assert.equal(saved.at(-1)?.serverVolume, 40, 'kept once it landed');
+  });
+
+  test('a volume write meanwhile takes over and the move stops where it is', async () => {
+    const { player, clock } = makePlayer({ ...BASE_CONFIG, serverVolume: 50 });
+    player.moveVolume({ to: 0, overMs: 1000 }, () => {});
+    clock.now = 100;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    player.setVolume(65);
+    clock.now = 2000;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(player.getVolume(), 65);
+  });
+
+  test('over no time it is a plain volume change', () => {
+    const { player } = makePlayer({ ...BASE_CONFIG, serverVolume: 50 });
+    const told: number[] = [];
+    player.moveVolume({ to: 20, overMs: 0 }, (volume) => told.push(volume));
+    assert.equal(player.getVolume(), 20);
+    assert.deepEqual(told, [20]);
   });
 });

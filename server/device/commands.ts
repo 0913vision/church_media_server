@@ -8,6 +8,7 @@ import type { ServerDeps } from '../deps.ts';
 import { runsOn, validate } from '../schedule/Schedule.ts';
 import { isYoutube } from '../tracks/Fetcher.ts';
 import { DeskHeldError } from '../console/DeskHolds.ts';
+import { asVolumeMove } from '../player/volumeMoves.ts';
 import { log } from '../utils/logger.ts';
 
 /** Tagged, as the protocol is, so success and failure are both something the caller has to look at. */
@@ -372,6 +373,19 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
   revertLevelMatch: {
     async run(_args, deps) {
       return deps.levelMatcher.revert();
+    },
+  },
+
+  // Note(yoochan.kim): a hand sliding the fader, kept as a preset or typed in (the user's list, 2026-12).
+  moveVolume: {
+    async run(args, deps) {
+      const move = asVolumeMove(argsObject(args).move);
+      if (!move) return refuse(RejectReason.INVALID_VALUE);
+      if (deps.flowRunner.ownsDeck()) return refuse(RejectReason.FLOW_ACTIVE);
+      if (deps.levelMatcher.ownsDeck()) return refuse(RejectReason.LEVEL_MATCHING);
+      if (deps.lockCoordinator.getLockState().audio) return refuse(RejectReason.DEVICE_BUSY);
+      deps.player.moveVolume(move, (volume) => deps.notifier.state({ volume }));
+      return DONE;
     },
   },
 

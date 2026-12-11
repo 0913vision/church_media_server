@@ -17,6 +17,15 @@ export const PLAYER_TIMING = {
   SILENT_CHECK_MS: 10 * 1000,
 } as const;
 
+/** A volume move: how finely it steps, and the presets an admin starts with (the user's own examples, 2026-12). */
+export const VOLUME_MOVES = {
+  STEP_MS: 50,
+  MAX_OVER_MS: 60_000,
+  MAX_PRESETS: 8,
+  // Note(yoochan.kim): "0으로 3초 40으로 2초 70으로 1초" from the user's list; an admin edits them from there.
+  FIRST_PRESETS: [{ to: 0, overMs: 3000 }, { to: 40, overMs: 2000 }, { to: 70, overMs: 1000 }],
+} as const;
+
 // Note(yoochan.kim): no starting song: the manifest names the deck's songs, so only the composition root can pick one.
 export const INITIAL_PLAYER_CONFIG: Omit<PlayerConfig, 'currentSong'> = {
   serverVolume: 53,

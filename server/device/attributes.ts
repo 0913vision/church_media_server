@@ -4,6 +4,7 @@ import type { ServerSocket } from '../constants/socketConfig.ts';
 import type { ServerDeps } from '../deps.ts';
 import { isWireInstant } from '../utils/instant.ts';
 import { HOLD_LIMIT_MS } from '../lock/AdminSession.ts';
+import { asVolumePresets } from '../player/volumeMoves.ts';
 
 /** Tagged so the caller must look at which it is, and so an attribute can say why it said no. */
 export type WritePlan = { ok: true; apply: () => Promise<StatePatch> } | { ok: false; reason: RejectReason };
@@ -343,7 +344,52 @@ export const ATTRIBUTE_IMPL: Record<AttributeName, AttributeSpec> = {
     read: (deps) => deps.mixerConsole.read(),
   },
 
+  // Note(yoochan.kim): an admin sets the fades' lengths within a range (the user's list, 2026-12); no lock, a fade under way keeps its own.
+  fadeInMs: {
+    read: (deps) => deps.deckSettings.get().fadeInMs,
+    write: writable(
+      false,
+      (value) => checkFadeMs(value, ATTRIBUTES.fadeInMs.range),
+      async (fadeInMs, deps) => {
+        deps.deckSettings.set({ fadeInMs });
+        return { fadeInMs };
+      },
+    ),
+  },
+
+  fadeOutMs: {
+    read: (deps) => deps.deckSettings.get().fadeOutMs,
+    write: writable(
+      false,
+      (value) => checkFadeMs(value, ATTRIBUTES.fadeOutMs.range),
+      async (fadeOutMs, deps) => {
+        deps.deckSettings.set({ fadeOutMs });
+        return { fadeOutMs };
+      },
+    ),
+  },
+
+  volumePresets: {
+    read: (deps) => [...deps.deckSettings.get().volumePresets],
+    write: writable(
+      false,
+      (value) => {
+        const presets = asVolumePresets(value);
+        return presets ? accept(presets) : BAD_VALUE;
+      },
+      async (volumePresets, deps) => {
+        deps.deckSettings.set({ volumePresets });
+        return { volumePresets };
+      },
+    ),
+  },
 };
+
+function checkFadeMs(value: unknown, range: { min: number; max: number }): Checked<number> {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return BAD_VALUE;
+  const ms = Math.round(value);
+  return ms >= range.min && ms <= range.max ? accept(ms) : BAD_VALUE;
+}
 
 const ALL_ATTRIBUTES = Object.keys(ATTRIBUTE_IMPL) as AttributeName[];
 

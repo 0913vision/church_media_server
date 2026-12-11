@@ -1,6 +1,7 @@
 import type { PlayerConfig } from '../constants/playerConfig.ts';
 import type { DeskJournalEntry } from '../console/DeskHolds.ts';
 import type { DeskNote } from '../protocol.ts';
+import type { DeckSettingsValues } from '../player/DeckSettings.ts';
 
 /** Play/pause is left out: the server always boots paused, so a reboot never starts sound in the room. */
 export type PersistedState = Pick<PlayerConfig, 'serverVolume' | 'muted' | 'currentSong'>;
@@ -10,7 +11,7 @@ export type PersistedAll = PersistedState & {
   deskJournal: readonly DeskJournalEntry[];
   /** Moves someone made on the desk while the server held it, kept until a person sets each aside */
   deskNotes: readonly DeskNote[];
-};
+} & DeckSettingsValues;
 
 export interface StateStore {
   /** Null when the file is absent or invalid. */
