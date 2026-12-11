@@ -28,8 +28,15 @@ class FakeAudioOutput implements AudioOutput {
     return 0;
   }
   captureSongTime(): void {}
+  /** In order: what was forgotten and what was sought, so a test reads where a song was put back to. */
+  readonly places: string[] = [];
+  forgetSongTime(song: string): void {
+    this.places.push(`forget ${song}`);
+  }
   loadSong(): void {}
-  async loadLastSongTime(): Promise<void> {}
+  async loadLastSongTime(song: string): Promise<void> {
+    this.places.push(`load ${song}`);
+  }
   async playFileAt(): Promise<void> {}
   loadFile(): void {}
   async cueFileAt(): Promise<void> {}
@@ -63,12 +70,17 @@ const FERVENT = 'fervent';
 const SONG_VOLUMES: Record<string, number> = { [CALM]: 50, [FERVENT]: 35 };
 const BASE_CONFIG: PlayerConfig = { ...INITIAL_PLAYER_CONFIG, currentSong: CALM };
 
-function makePlayer(initial: PlayerConfig = BASE_CONFIG) {
+function makePlayer(initial: PlayerConfig = BASE_CONFIG, clock = { now: 0 }) {
   const device = new FakeAudioOutput();
   const saved: PersistedState[] = [];
-  const player = new Player(device, { ...initial }, (song) => SONG_VOLUMES[song] ?? 50, (s: PersistedState) => saved.push(s));
-  return { device, saved, player };
+  const player = new Player(
+    device, { ...initial }, (song) => SONG_VOLUMES[song] ?? 50, (s: PersistedState) => saved.push(s),
+    { rewindAfterPausedMs: REWIND_AFTER_MS, now: () => clock.now },
+  );
+  return { device, saved, player, clock };
 }
+
+const REWIND_AFTER_MS = 3 * 60 * 60 * 1000;
 
 describe('Player muted behavior (unit)', () => {
   test('volume change while muted stays silent but remembers the level', () => {
@@ -155,5 +167,43 @@ describe('Player handing the deck over (unit)', () => {
     const { device, player } = makePlayer();
     await player.takeDeck(true);
     assert.strictEqual(device.pauseCalls, 0);
+  });
+});
+
+describe('Where a song starts (unit)', () => {
+  test('a song changed starts from its beginning, and the one left forgets its place too', async () => {
+    const { device, player } = makePlayer();
+    await player.play();
+    await player.pause();
+    await player.changeSong(FERVENT);
+    assert.deepStrictEqual(device.places, ['forget calm', 'forget fervent', 'load fervent']);
+  });
+
+  test('a song paused for hours plays from its beginning; one paused a while plays on from where it was', async () => {
+    const { device, player, clock } = makePlayer();
+    await player.play();
+    clock.now = 1000;
+    await player.pause();
+
+    clock.now = 1000 + REWIND_AFTER_MS - 1;
+    await player.play();
+    assert.deepStrictEqual(device.places, [], 'just short of the hours: where it was');
+
+    clock.now += 1000;
+    await player.pause();
+    clock.now += REWIND_AFTER_MS;
+    await player.play();
+    assert.deepStrictEqual(device.places, ['forget calm', 'load calm'], 'the hours: from its beginning');
+  });
+
+  test('a song taken by a run while playing counts its pause from then', async () => {
+    const { device, player, clock } = makePlayer();
+    await player.play();
+    clock.now = 5000;
+    await player.takeDeck(false);
+    await player.restoreSong(false);
+    clock.now = 5000 + REWIND_AFTER_MS;
+    await player.play();
+    assert.deepStrictEqual(device.places.slice(-2), ['forget calm', 'load calm']);
   });
 });

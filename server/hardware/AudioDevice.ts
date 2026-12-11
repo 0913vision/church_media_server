@@ -150,6 +150,10 @@ class AudioDevice implements AudioOutput {
     }
   }
 
+  forgetSongTime(song: SongId): void {
+    this.currentSongTimes[song] = 0;
+  }
+
   loadSong(song: SongId): void {
     // Note(yoochan.kim): the panel's songs loop forever, and a library track may have switched looping off.
     this.mpv.setProperty("loop", "inf");

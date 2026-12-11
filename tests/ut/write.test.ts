@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { SocketTestHelper, ensureServer, stopServer, TEST_ADMIN_PASSWORD } from './test-helpers.ts';
+import { SocketTestHelper, ensureServer, stopServer, TEST_ADMIN_PASSWORD, SCRATCH_TRACK_ID } from './test-helpers.ts';
 import { MuteState, PlaybackState, RejectReason } from '../../server/protocol.ts';
 
 before(() => ensureServer());
@@ -16,6 +16,12 @@ async function connectAuthedAdmin(): Promise<SocketTestHelper> {
   admin.invoke('authenticate', { password: TEST_ADMIN_PASSWORD });
   await authed;
   return admin;
+}
+
+async function lockFree(socket: SocketTestHelper): Promise<void> {
+  for (let tries = 0; tries < 80 && (await socket.read()).audioLock; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 // Note(yoochan.kim): pins the write-to-state contract and the refusal reasons clients use to explain doing nothing.
@@ -214,6 +220,46 @@ describe('Write Rejection Tests', () => {
       assert.strictEqual(await quiet, true, 'a no-op write should not broadcast');
     } finally {
       actor.disconnect();
+    }
+  });
+
+  // Note(yoochan.kim): played muted, so nothing reaches the speakers; a tap must not switch the music under the room.
+  test('while the deck plays, another song or a track is refused with deckPlaying, and the same song is not', async () => {
+    const admin = await connectAuthedAdmin();
+    const before = await admin.read();
+    try {
+      if (before.mute !== MuteState.MUTED) {
+        const muted = admin.waitForState((patch) => patch.mute !== undefined);
+        admin.write('mute', MuteState.MUTED);
+        await muted;
+      }
+      const playing = admin.waitForState((patch) => patch.playback === PlaybackState.PLAYING, 8000);
+      admin.write('playback', PlaybackState.PLAYING);
+      await playing;
+      // Note(yoochan.kim): playing is told as the sound starts; the fade in holds the audio lock a while longer.
+      await lockFree(admin);
+
+      const current = (await admin.read()).song as string;
+      admin.write('song', current === 'calm' ? 'fervent' : 'calm');
+      assert.strictEqual(await admin.waitForRejected('song'), RejectReason.DECK_PLAYING);
+      const quiet = admin.expectNoState((patch) => patch.song !== undefined, 300);
+      admin.write('song', current);
+      assert.strictEqual(await quiet, true, 'the song already on is no change, and no refusal either');
+
+      const held = admin.waitForState((patch) => patch.adminLock === true);
+      admin.write('adminLock', true);
+      await held;
+      admin.invoke('selectTrack', { id: SCRATCH_TRACK_ID });
+      assert.strictEqual(await admin.waitForRejected('selectTrack'), RejectReason.DECK_PLAYING);
+    } finally {
+      admin.write('adminLock', false);
+      await lockFree(admin);
+      const paused = admin.waitForState((patch) => patch.playback === PlaybackState.PAUSED, 8000).catch(() => {});
+      admin.write('playback', PlaybackState.PAUSED);
+      await paused;
+      if (before.mute === MuteState.UNMUTED) admin.write('mute', MuteState.UNMUTED);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      admin.disconnect();
     }
   });
 });

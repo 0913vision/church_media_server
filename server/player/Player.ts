@@ -2,6 +2,7 @@ import { PlaybackState, MuteState } from '../protocol.ts';
 import type { DeckSource } from '../protocol.ts';
 import type { SongId } from '../constants/songs.ts';
 import type { PlayerConfig } from '../constants/playerConfig.ts';
+import { PLAYER_TIMING } from '../constants/playerConfig.ts';
 import type { AudioOutput } from '../hardware/AudioOutput.ts';
 import type { PersistedState } from '../state/StateStore.ts';
 import { dbFromLevel } from '../hardware/loudness.ts';
@@ -17,13 +18,18 @@ class Player {
   private liveVolume: number;
   /** Note(yoochan.kim): the panel's songs run under a service without ending, so this resets when the gate opens. */
   private loop = true;
+  /** When the panel's song last stopped sounding; null while it plays, or before it ever has. */
+  private silentSince: number | null = null;
 
   /** songVolumeOf is asked each time rather than held, so a level someone adjusts applies at the next selection. */
   constructor(
     private readonly device: AudioOutput,
     initialConfig: PlayerConfig,
     private readonly songVolumeOf: (song: SongId) => number,
-    private readonly persist: (state: PersistedState) => void
+    private readonly persist: (state: PersistedState) => void,
+    private readonly timing: { rewindAfterPausedMs: number; now: () => number } = {
+      rewindAfterPausedMs: PLAYER_TIMING.REWIND_AFTER_PAUSED_MS, now: Date.now,
+    },
   ) {
     this.state = { ...initialConfig };
     this.liveVolume = this.state.serverVolume;
@@ -80,6 +86,7 @@ class Player {
 
   /** `fadeFromStart`: the app's own songs always fade; onSounding fires as sound starts, not when the fade ends; `fadeMs` shortens the fade. */
   async play({ onSounding, fadeFromStart = false, fadeMs }: { onSounding?: () => void; fadeFromStart?: boolean; fadeMs?: number } = {}): Promise<void> {
+    await this.rewindIfLongPaused();
     const fade = fadeFromStart || this.device.isPartWay();
     log.info('player', null, 'Play', { ...this.where(), fade: fade ? 'in' : 'none' });
     try {
@@ -92,6 +99,18 @@ class Player {
       throw error;
     }
     this.state.state = PlaybackState.PLAYING;
+    this.silentSince = null;
+  }
+
+  /** Note(yoochan.kim): a song left paused for hours starts again from its beginning (the user's list, 2026-12). */
+  private async rewindIfLongPaused(): Promise<void> {
+    if (this.trackMode || this.silentSince === null) return;
+    const pausedMs = this.timing.now() - this.silentSince;
+    if (pausedMs < this.timing.rewindAfterPausedMs) return;
+    const song = this.state.currentSong;
+    this.device.forgetSongTime(song);
+    await this.device.loadLastSongTime(song);
+    log.info('player', null, 'Back to the beginning after a long pause', { song, pausedFor: `${(pausedMs / 3_600_000).toFixed(1)}h` });
   }
 
   async pause(): Promise<void> {
@@ -103,6 +122,7 @@ class Player {
       throw error;
     }
     this.state.state = PlaybackState.PAUSED;
+    if (!this.trackMode) this.silentSince = this.timing.now();
   }
 
   /** No fade: a run's notice cut short must stop at once, since a count fading away is still heard as a count. */
@@ -153,10 +173,9 @@ class Player {
     }
 
     try {
-      // Note(yoochan.kim): while a track has the deck the live position is the track's, not the song's.
-      if (!this.trackMode) {
-        this.device.captureSongTime(currentSong);
-      }
+      // Note(yoochan.kim): a song changed starts from its beginning, and so does the one left (the user's list, 2026-12).
+      this.device.forgetSongTime(currentSong);
+      this.device.forgetSongTime(newSong);
       this.trackMode = false;
       this.device.loadSong(newSong);
     } catch (error) {
@@ -175,6 +194,7 @@ class Player {
 
     this.state.currentSong = newSong;
     this.state.state = PlaybackState.PAUSED;
+    this.silentSince = null;
     this.state.serverVolume = newVolume;
     this.liveVolume = newVolume;
     this.persist(this.snapshot());
@@ -201,6 +221,7 @@ class Player {
         fade: fade && this.isPlaying() ? 'out' : 'none',
       });
       this.device.captureSongTime(this.state.currentSong);
+      if (this.isPlaying()) this.silentSince = this.timing.now();
       this.trackMode = true;
     }
     if (fade && this.isPlaying()) {

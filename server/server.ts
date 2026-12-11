@@ -4,7 +4,7 @@ import { SOCKET_CONFIG } from './constants/socketConfig.ts';
 import type { SocketData } from './constants/socketConfig.ts';
 import type { ClientToServerEventsUnsafe, DeskNote, ServerToClientEvents } from './protocol.ts';
 import { DEVICE_CONFIG } from './constants/deviceConfig.ts';
-import { INITIAL_PLAYER_CONFIG } from './constants/playerConfig.ts';
+import { INITIAL_PLAYER_CONFIG, PLAYER_TIMING } from './constants/playerConfig.ts';
 import type { PlayerConfig } from './constants/playerConfig.ts';
 import { PlaybackState } from './protocol.ts';
 import Player from './player/Player.ts';
@@ -30,6 +30,7 @@ import { FLOW_CONFIG } from './constants/flowConfig.ts';
 import Schedule from './schedule/Schedule.ts';
 import AutoStarter from './schedule/AutoStarter.ts';
 import AdminSession from './lock/AdminSession.ts';
+import QuietGuard from './player/QuietGuard.ts';
 import type { ConsoleDevice } from './console/ConsoleDevice.ts';
 import Notifier from './notify/Notifier.ts';
 import FileStateStore from './state/FileStateStore.ts';
@@ -56,6 +57,7 @@ class MediaServer {
   private deskHolds: DeskHolds | null = null;
   private levelMatcher: LevelMatcher | null = null;
   private ntpServer: NtpServer | null = null;
+  private quietGuard: QuietGuard | null = null;
 
   start(): void {
     log.info('server', null, 'Socket is initializing');
@@ -185,6 +187,10 @@ class MediaServer {
     const autoStarter = new AutoStarter(schedule, clock, flowRunner);
     this.autoStarter = autoStarter;
     autoStarter.start();
+    this.quietGuard = new QuietGuard(
+      player, lockCoordinator, notifier, (song) => trackLibrary.volumeOf(song),
+      () => flowRunner.ownsDeck() || levelMatcher.ownsDeck(), PLAYER_TIMING,
+    );
 
     const deps: ServerDeps = {
       notifier,
@@ -254,6 +260,10 @@ class MediaServer {
     if (this.deskHolds) {
       this.deskHolds.dispose();
       this.deskHolds = null;
+    }
+    if (this.quietGuard) {
+      this.quietGuard.dispose();
+      this.quietGuard = null;
     }
     if (this.ntpServer) {
       this.ntpServer.dispose();

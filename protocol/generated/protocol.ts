@@ -704,11 +704,14 @@ export const FlowStatusKind = {
 export const ATTRIBUTES = {
   /**
    * Whether the deck is playing. Writing it fades in or out and holds the audio lock
-   * for the length of the fade. Refused with flowActive while a flow holds the deck
-   * (its status playing, or holding with deckHeld): the run was handed the deck and
-   * puts it back itself. A flow that only holds the gate is keeping the panel out, not
-   * using the deck, so this stays writable then. Refused with levelMatching while a
-   * level measurement has the deck.
+   * for the length of the fade. A panel song left paused for hours plays from its
+   * beginning again. A panel song left playing at volume 0 for a long while is paused
+   * by the server, and its volume put back to the song's own level — the one time the
+   * server moves the volume on its own. Refused with flowActive while a flow holds the
+   * deck (its status playing, or holding with deckHeld): the run was handed the deck
+   * and puts it back itself. A flow that only holds the gate is keeping the panel out,
+   * not using the deck, so this stays writable then. Refused with levelMatching while
+   * a level measurement has the deck.
    */
   playback: { access: 'rw', permission: 'any' },
   /**
@@ -790,14 +793,17 @@ export const ATTRIBUTES = {
    */
   musicEndsAt: { access: 'rw', permission: 'admin' },
   /**
-   * Id of the selected song, one of the ids listed in ready.songs. Writing it fades
-   * out, switches, and restores that song's remembered position, paused. It is an id
-   * rather than a fixed set because which songs exist, and what they are called, is
-   * the server's to say. Refused with flowActive while a flow holds the deck (its
-   * status playing, or holding with deckHeld): the run was handed the deck and puts it
-   * back itself. A flow that only holds the gate is keeping the panel out, not using
-   * the deck, so this stays writable then. Refused with levelMatching while a level
-   * measurement has the deck.
+   * Id of the selected song, one of the ids listed in ready.songs. Writing it switches
+   * to that song at its beginning, paused, at the song's own level: no song keeps its
+   * place across a change. Refused with deckPlaying while the deck is playing, so a
+   * tap never switches the music under the room — pause first; writing the song
+   * already on the deck changes nothing and is not refused. It is an id rather than a
+   * fixed set because which songs exist, and what they are called, is the server's to
+   * say. Refused with flowActive while a flow holds the deck (its status playing, or
+   * holding with deckHeld): the run was handed the deck and puts it back itself. A
+   * flow that only holds the gate is keeping the panel out, not using the deck, so
+   * this stays writable then. Refused with levelMatching while a level measurement has
+   * the deck.
    */
   song: { access: 'rw', permission: 'any' },
   /**
@@ -1020,7 +1026,8 @@ export const COMMANDS = {
    * on is faded out when the run's own music comes due; the run goes back to the deck
    * it was handed, not to the track somebody put on during its quiet half. Releasing
    * the gate takes the track off and puts the user's song back. Refused with
-   * levelMatching while a level measurement has the deck, and with noticeTrack for a
+   * levelMatching while a level measurement has the deck, with deckPlaying while the
+   * deck is playing (pause first, as with a song), and with noticeTrack for a
    * countdown track — only a flow's countdown plays those.
    */
   selectTrack: { permission: 'admin' },
@@ -1093,11 +1100,14 @@ export type CommandName = keyof typeof COMMANDS;
 export interface State {
   /**
    * Whether the deck is playing. Writing it fades in or out and holds the audio lock
-   * for the length of the fade. Refused with flowActive while a flow holds the deck
-   * (its status playing, or holding with deckHeld): the run was handed the deck and
-   * puts it back itself. A flow that only holds the gate is keeping the panel out, not
-   * using the deck, so this stays writable then. Refused with levelMatching while a
-   * level measurement has the deck.
+   * for the length of the fade. A panel song left paused for hours plays from its
+   * beginning again. A panel song left playing at volume 0 for a long while is paused
+   * by the server, and its volume put back to the song's own level — the one time the
+   * server moves the volume on its own. Refused with flowActive while a flow holds the
+   * deck (its status playing, or holding with deckHeld): the run was handed the deck
+   * and puts it back itself. A flow that only holds the gate is keeping the panel out,
+   * not using the deck, so this stays writable then. Refused with levelMatching while
+   * a level measurement has the deck.
    */
   playback: PlaybackState;
   /**
@@ -1179,14 +1189,17 @@ export interface State {
    */
   musicEndsAt: MusicEnd;
   /**
-   * Id of the selected song, one of the ids listed in ready.songs. Writing it fades
-   * out, switches, and restores that song's remembered position, paused. It is an id
-   * rather than a fixed set because which songs exist, and what they are called, is
-   * the server's to say. Refused with flowActive while a flow holds the deck (its
-   * status playing, or holding with deckHeld): the run was handed the deck and puts it
-   * back itself. A flow that only holds the gate is keeping the panel out, not using
-   * the deck, so this stays writable then. Refused with levelMatching while a level
-   * measurement has the deck.
+   * Id of the selected song, one of the ids listed in ready.songs. Writing it switches
+   * to that song at its beginning, paused, at the song's own level: no song keeps its
+   * place across a change. Refused with deckPlaying while the deck is playing, so a
+   * tap never switches the music under the room — pause first; writing the song
+   * already on the deck changes nothing and is not refused. It is an id rather than a
+   * fixed set because which songs exist, and what they are called, is the server's to
+   * say. Refused with flowActive while a flow holds the deck (its status playing, or
+   * holding with deckHeld): the run was handed the deck and puts it back itself. A
+   * flow that only holds the gate is keeping the panel out, not using the deck, so
+   * this stays writable then. Refused with levelMatching while a level measurement has
+   * the deck.
    */
   song: string;
   /**

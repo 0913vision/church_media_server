@@ -12,6 +12,8 @@ export interface AudioOutput {
   /** Where the deck is in what it holds, in seconds; null while mpv cannot say */
   position(): number | null;
   captureSongTime(song: SongId): void;
+  /** The song starts from its beginning next time it is loaded or its place is loaded */
+  forgetSongTime(song: SongId): void;
   setLoop(loop: boolean): void;
   hasEnded(): boolean;
   /** Joined part-way it fades in, never for longer than what is left of the track. */

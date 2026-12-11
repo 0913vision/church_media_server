@@ -158,7 +158,11 @@ export const ATTRIBUTE_IMPL: Record<AttributeName, AttributeSpec> = {
       (value, deps) => {
         const taken = deckTakenBy(deps);
         if (taken) return taken;
-        return deps.trackLibrary.isDeckSong(value) ? accept(value) : BAD_VALUE;
+        if (!deps.trackLibrary.isDeckSong(value)) return BAD_VALUE;
+        // Note(yoochan.kim): a tap must not switch the music under the room; pause first (the user's list, 2026-12).
+        const same = value === deps.player.getCurrentSong() && deps.player.getDeck().source === 'song';
+        if (!same && deps.player.isPlaying()) return reject(RejectReason.DECK_PLAYING);
+        return accept(value);
       },
       async (song, deps) => {
         if (song === deps.player.getCurrentSong() && deps.player.getDeck().source === 'song') return {};
@@ -338,6 +342,7 @@ export const ATTRIBUTE_IMPL: Record<AttributeName, AttributeSpec> = {
   console: {
     read: (deps) => deps.mixerConsole.read(),
   },
+
 };
 
 const ALL_ATTRIBUTES = Object.keys(ATTRIBUTE_IMPL) as AttributeName[];

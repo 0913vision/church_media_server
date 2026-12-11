@@ -312,6 +312,8 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       // Note(yoochan.kim): a run holds the gate too, so the check above alone would let this in mid-service.
       if (deps.flowRunner.ownsDeck()) return refuse(RejectReason.FLOW_ACTIVE);
       if (deps.levelMatcher.ownsDeck()) return refuse(RejectReason.LEVEL_MATCHING);
+      // Note(yoochan.kim): as with a song, a track is put on only over a deck that is paused (the user's list, 2026-12).
+      if (deps.player.isPlaying()) return refuse(RejectReason.DECK_PLAYING);
 
       const track = deps.trackLibrary.get(id);
       if (!track) return refuse(RejectReason.UNKNOWN_TRACK);
