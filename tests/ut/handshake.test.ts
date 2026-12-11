@@ -10,7 +10,7 @@ after(() => stopServer());
 const EXPECTED_ATTRIBUTES = [
   'playback', 'volume', 'mute', 'loop', 'song', 'deck', 'unlockWhenDone', 'musicEndsAt', 'tracks', 'trackFetch',
   'levelMatch', 'adminLock', 'adminHold', 'audioLock', 'isAdmin', 'flow', 'schedule', 'clockOffsetSec', 'console',
-  'deskUse', 'fadeInMs', 'fadeOutMs', 'volumePresets',
+  'deskUse', 'fadeInMs', 'fadeOutMs', 'volumePresets', 'devices',
 ];
 
 describe('Handshake and Read Tests', () => {
@@ -149,10 +149,10 @@ describe('Handshake and Read Tests', () => {
       await actor.open();
       await observer.open();
 
-      const patch: StatePatch = await new Promise((resolve) => {
-        observer.socket!.once(S2C.STATE, resolve);
-        actor.write('volume', 41);
-      });
+      // Note(yoochan.kim): by what it carries, since a device arriving or leaving sends a patch of its own meanwhile.
+      const told = observer.waitForState((change) => 'volume' in change || 'audioLock' in change);
+      actor.write('volume', 41);
+      const patch: StatePatch = await told;
 
       assert.ok('volume' in patch || 'audioLock' in patch, 'changes travel as state patches');
     } finally {

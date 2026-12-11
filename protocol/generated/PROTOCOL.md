@@ -58,6 +58,7 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `deskUse` | `DeskUse` | 읽기 전용 | — | What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside. |
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
+| `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per name, most recently seen first, at most 100 — whether it is connected now, where from, and when it was first and last seen. Kept across restarts. Read-only: devices are added by connecting. |
 | `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts. |
 
 ## 명령 (인자를 받는 동작)
@@ -467,6 +468,18 @@ What the server is doing with the X32 for itself, and what it keeps from earlier
 | --- | --- | --- |
 | `holds` | `DeskHold[]` | What it holds right now. Empty when it holds nothing. |
 | `notes` | `DeskNote[]` | Records of moves it has put back, oldest first. Empty when there are none. |
+
+### KnownDevice
+
+A device that has connected to this server, by the name it gave at hello, like a router's list of clients. One entry per name.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `name` | `string` | The name it gave at hello, e.g. 'Pro14' or '관리자 웹' |
+| `address` | `string` | The network address it last connected from |
+| `firstSeen` | `string` | Instant it first connected |
+| `lastSeen` | `string` | Instant it last connected or left |
+| `connected` | `boolean` | Whether it is connected now |
 
 ### VolumeMove
 

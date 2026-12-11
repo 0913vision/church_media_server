@@ -251,6 +251,18 @@ class DeskUse(TypedDict):
     notes: list[DeskNote]  # Records of moves it has put back, oldest first. Empty when there are none.
 
 
+class KnownDevice(TypedDict):
+    """
+    A device that has connected to this server, by the name it gave at hello,
+    like a router's list of clients. One entry per name.
+    """
+    name: str  # The name it gave at hello, e.g. 'Pro14' or '관리자 웹'
+    address: str  # The network address it last connected from
+    firstSeen: str  # Instant it first connected
+    lastSeen: str  # Instant it last connected or left
+    connected: bool  # Whether it is connected now
+
+
 class VolumeMove(TypedDict):
     """
     A volume move: to a level over a stretch of time, the way a hand slides a
@@ -805,6 +817,7 @@ class State(TypedDict):
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
+    devices: list[KnownDevice]  # Every device that has ever connected, one per name, most recently seen first, at most 100 — whether it is connected now, where from, and when it was first and last seen. Kept across restarts. Read-only: devices are added by connecting.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.
 
 
@@ -832,6 +845,7 @@ class StatePatch(TypedDict, total=False):
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
+    devices: list[KnownDevice]  # Every device that has ever connected, one per name, most recently seen first, at most 100 — whether it is connected now, where from, and when it was first and last seen. Kept across restarts. Read-only: devices are added by connecting.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.
 
 
@@ -1183,6 +1197,7 @@ ATTRIBUTES: dict[str, dict] = {
     "deskUse": {"access": "ro"},
     "fadeInMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "fadeOutMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
+    "devices": {"access": "ro"},
     "volumePresets": {"access": "rw", "permission": "admin"},
 }
 

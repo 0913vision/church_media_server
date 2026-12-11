@@ -330,6 +330,23 @@ export interface DeskUse {
 }
 
 /**
+ * A device that has connected to this server, by the name it gave at hello, like a
+ * router's list of clients. One entry per name.
+ */
+export interface KnownDevice {
+  /** The name it gave at hello, e.g. 'Pro14' or '관리자 웹' */
+  name: string;
+  /** The network address it last connected from */
+  address: string;
+  /** Instant it first connected */
+  firstSeen: string;
+  /** Instant it last connected or left */
+  lastSeen: string;
+  /** Whether it is connected now */
+  connected: boolean;
+}
+
+/**
  * A volume move: to a level over a stretch of time, the way a hand slides a fader. The
  * level changes evenly along the volume's own 0-100 scale, which is the fader's shape.
  */
@@ -903,6 +920,12 @@ export const ATTRIBUTES = {
    */
   fadeOutMs: { access: 'rw', permission: 'admin', range: { min: 500, max: 10000 } },
   /**
+   * Every device that has ever connected, one per name, most recently seen first, at
+   * most 100 — whether it is connected now, where from, and when it was first and last
+   * seen. Kept across restarts. Read-only: devices are added by connecting.
+   */
+  devices: { access: 'ro' },
+  /**
    * Volume moves an admin keeps at hand, in the order to show them, at most 8 — each
    * run with moveVolume. Kept across restarts.
    */
@@ -1324,6 +1347,12 @@ export interface State {
    * restarts.
    */
   fadeOutMs: number;
+  /**
+   * Every device that has ever connected, one per name, most recently seen first, at
+   * most 100 — whether it is connected now, where from, and when it was first and last
+   * seen. Kept across restarts. Read-only: devices are added by connecting.
+   */
+  devices: KnownDevice[];
   /**
    * Volume moves an admin keeps at hand, in the order to show them, at most 8 — each
    * run with moveVolume. Kept across restarts.

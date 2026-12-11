@@ -13,7 +13,7 @@ process.env.MPV_LIBRARY_PATH ??= '/opt/homebrew/lib/libmpv.dylib';
 process.env.CONSOLE_MODE ??= 'MOCK';
 const { default: FileStateStore } = await import('../../server/state/FileStateStore.ts');
 
-const SETTINGS = { fadeInMs: 2000, fadeOutMs: 2500, volumePresets: [{ to: 0, overMs: 3000 }] };
+const SETTINGS = { fadeInMs: 2000, fadeOutMs: 2500, volumePresets: [{ to: 0, overMs: 3000 }], devices: [] };
 
 const at = formatInstant(new Date());
 const NOTE: DeskNote = { id: 'n1', at, by: DeskUser.COUNTDOWN, moved: [{ strip: 'Aux 5', setting: 'Mute', at }] };
@@ -50,7 +50,7 @@ describe('Fade lengths and volume presets in the state file', () => {
   test('what an admin set is read back after a restart', () => {
     const file = scratchFile();
     const set = { fadeInMs: 6000, fadeOutMs: 4000, volumePresets: [{ to: 30, overMs: 5000 }] };
-    new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], ...set });
+    new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], devices: [], ...set });
     const loaded = new FileStateStore(file).load();
     assert.deepEqual({ fadeInMs: loaded?.fadeInMs, fadeOutMs: loaded?.fadeOutMs, volumePresets: loaded?.volumePresets }, set);
   });
@@ -70,5 +70,17 @@ describe('Fade lengths and volume presets in the state file', () => {
     assert.equal(loaded?.fadeOutMs, 3000);
     assert.equal(loaded?.volumePresets.length, 3);
     assert.equal(loaded?.clockOffsetSec, 2);
+  });
+});
+
+describe('Devices in the state file', () => {
+  test('the list is read back after a restart; a damaged one starts afresh', () => {
+    const file = scratchFile();
+    const device = { name: 'Pro14', address: '192.168.0.128', firstSeen: at, lastSeen: at };
+    new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], ...SETTINGS, devices: [device] });
+    assert.deepEqual(new FileStateStore(file).load()?.devices, [device]);
+    const damaged = new FileStateStore(scratchFile({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], devices: [{ name: 3 }] })).load();
+    assert.deepEqual(damaged?.devices, []);
+    assert.equal(damaged?.serverVolume, 47);
   });
 });

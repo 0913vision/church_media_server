@@ -75,6 +75,8 @@ const registerHello = (socket: ServerSocket, deps: ServerDeps): void => {
         contact: ADMIN_CONTACT,
       });
       deps.notifier.stateTo(socket, readState(deps, socket));
+      // Note(yoochan.kim): after its full state, so the first patch a client sees is the whole device and not this news.
+      deps.devices.arrived(client, socket.handshake.address, socket.id);
     } catch (error) {
       log.error('hello', socket, 'Error handling hello', { error: errorMessage(error) });
     }

@@ -7,6 +7,8 @@ import { DEVICE_CONFIG } from './constants/deviceConfig.ts';
 import { INITIAL_PLAYER_CONFIG, PLAYER_TIMING, VOLUME_MOVES } from './constants/playerConfig.ts';
 import DeckSettings from './player/DeckSettings.ts';
 import type { DeckSettingsValues } from './player/DeckSettings.ts';
+import DeviceBook from './clients/DeviceBook.ts';
+import type { SeenDevice } from './clients/DeviceBook.ts';
 import type { PlayerConfig } from './constants/playerConfig.ts';
 import { PlaybackState } from './protocol.ts';
 import Player from './player/Player.ts';
@@ -130,14 +132,19 @@ class MediaServer {
       fadeOutMs: restored?.fadeOutMs ?? DEVICE_CONFIG.FADE_OUT_MS,
       volumePresets: restored?.volumePresets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
     };
+    let seenDevices: readonly SeenDevice[] = restored?.devices ?? [];
     const persist = (): void => stateStore.save({
-      ...preferences, clockOffsetSec: clock.offset(), deskJournal, deskNotes, ...deckValues,
+      ...preferences, clockOffsetSec: clock.offset(), deskJournal, deskNotes, ...deckValues, devices: seenDevices,
     });
     clock.onChange(persist);
     const deckSettings = new DeckSettings(deckValues, (values) => {
       deckValues = values;
       persist();
     });
+    const devices: DeviceBook = new DeviceBook(seenDevices, () => clock.now(), (kept) => {
+      seenDevices = kept;
+      persist();
+    }, () => notifier.state({ devices: devices.list() }));
 
     const player = new Player(
       new AudioDevice(new MpvClient(), initialConfig.currentSong, trackLibrary.songFiles(), () => ({
@@ -224,6 +231,7 @@ class MediaServer {
       clock,
       levelMatcher,
       deckSettings,
+      devices,
     };
 
     this.pingInterval = setInterval(() => {
@@ -245,6 +253,7 @@ class MediaServer {
       socket.on('disconnect', (reason) => {
         // Note(yoochan.kim): the admin lock is global and outlives a disconnect; only the admin session is dropped.
         log.info('server', socket, 'Socket disconnected', { reason });
+        deps.devices.left(socket.id);
       });
     });
   }

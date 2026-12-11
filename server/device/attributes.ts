@@ -369,6 +369,10 @@ export const ATTRIBUTE_IMPL: Record<AttributeName, AttributeSpec> = {
     ),
   },
 
+  devices: {
+    read: (deps) => deps.devices.list(),
+  },
+
   volumePresets: {
     read: (deps) => [...deps.deckSettings.get().volumePresets],
     write: writable(

@@ -210,6 +210,16 @@
         "notes": { "type": "DeskNote[]", "description": "Records of moves it has put back, oldest first. Empty when there are none." }
       }
     },
+    "KnownDevice": {
+      "description": "A device that has connected to this server, by the name it gave at hello, like a router's list of clients. One entry per name.",
+      "fields": {
+        "name": { "type": "string", "description": "The name it gave at hello, e.g. 'Pro14' or '관리자 웹'" },
+        "address": { "type": "string", "description": "The network address it last connected from" },
+        "firstSeen": { "type": "string", "description": "Instant it first connected" },
+        "lastSeen": { "type": "string", "description": "Instant it last connected or left" },
+        "connected": { "type": "boolean", "description": "Whether it is connected now" }
+      }
+    },
     "VolumeMove": {
       "description": "A volume move: to a level over a stretch of time, the way a hand slides a fader. The level changes evenly along the volume's own 0-100 scale, which is the fader's shape.",
       "fields": {
@@ -728,6 +738,11 @@
       "access": "rw",
       "permission": "admin",
       "range": { "min": 500, "max": 10000 }
+    },
+    "devices": {
+      "description": "Every device that has ever connected, one per name, most recently seen first, at most 100 — whether it is connected now, where from, and when it was first and last seen. Kept across restarts. Read-only: devices are added by connecting.",
+      "type": "KnownDevice[]",
+      "access": "ro"
     },
     "volumePresets": {
       "description": "Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.",

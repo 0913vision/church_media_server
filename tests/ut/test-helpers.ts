@@ -226,8 +226,22 @@ export class SocketTestHelper {
   }
 
   /** Reads every attribute, resolving the state that comes back. */
+  /** The full state read answers with; a patch someone else's change sends meanwhile is not the answer. */
   read(): Promise<StatePatch> {
-    return this.emitAndWaitFor<StatePatch>(C2S.READ, S2C.STATE, {});
+    return new Promise((resolve, reject) => {
+      const onState = (data: StatePatch): void => {
+        if (!('playback' in data && 'schedule' in data && 'console' in data)) return;
+        clearTimeout(timer);
+        this.socket!.off(S2C.STATE, onState);
+        resolve(data);
+      };
+      const timer = setTimeout(() => {
+        this.socket!.off(S2C.STATE, onState);
+        reject(new Error(`No response for ${C2S.READ}`));
+      }, 5000);
+      this.socket!.on(S2C.STATE, onState);
+      this.socket!.emit(C2S.READ, {});
+    });
   }
 
   write(field: string, value: unknown): void {

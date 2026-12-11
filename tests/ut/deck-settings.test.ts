@@ -62,6 +62,24 @@ describe('The deck\'s settings and moving the volume, over the wire', () => {
     }
   });
 
+  test('a device that says hello is listed by its name as connected, and as not connected once it leaves', async () => {
+    const watcher = new SocketTestHelper();
+    const visitor = new SocketTestHelper();
+    try {
+      await watcher.open('devices-watcher');
+      const listed = watcher.waitForState((patch) => patch.devices?.some((device) => device.name === 'devices-visitor' && device.connected) === true);
+      await visitor.open('devices-visitor');
+      const visiting = (await listed).devices!.find((device) => device.name === 'devices-visitor')!;
+      assert.match(visiting.address, /127\.0\.0\.1|::1/);
+      const gone = watcher.waitForState((patch) => patch.devices?.some((device) => device.name === 'devices-visitor' && !device.connected) === true);
+      visitor.disconnect();
+      await gone;
+    } finally {
+      visitor.disconnect();
+      watcher.disconnect();
+    }
+  });
+
   test('moving the volume slides it to the level, every screen following, and a non-admin cannot', async () => {
     const person = await admin('move-admin');
     const viewer = new SocketTestHelper();

@@ -5,6 +5,7 @@ import { DEVICE_CONFIG } from '../constants/deviceConfig.ts';
 import { VOLUME_MOVES } from '../constants/playerConfig.ts';
 import { asVolumePresets } from '../player/volumeMoves.ts';
 import type { DeckSettingsValues } from '../player/DeckSettings.ts';
+import type { SeenDevice } from '../clients/DeviceBook.ts';
 import type { DeskNote } from '../protocol.ts';
 import { log } from '../utils/logger.ts';
 import { errorMessage } from '../utils/errors.ts';
@@ -40,6 +41,7 @@ class FileStateStore implements StateStore {
         deskJournal: this.deskJournal((parsed as Record<string, unknown>).deskJournal),
         deskNotes: this.deskNotes((parsed as Record<string, unknown>).deskNotes),
         ...this.deckSettings(parsed as Record<string, unknown>),
+        devices: this.devices((parsed as Record<string, unknown>).devices),
       };
     } catch (error) {
       log.error('stateStore', null, 'Failed to read persisted state', { error: errorMessage(error) });
@@ -97,6 +99,18 @@ class FileStateStore implements StateStore {
       fadeOutMs: fade(parsed.fadeOutMs, ATTRIBUTES.fadeOutMs.range, DEVICE_CONFIG.FADE_OUT_MS, 'fadeOutMs'),
       volumePresets: presets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
     };
+  }
+
+  /** A file from before the list existed has none; a damaged one is reported and started afresh. */
+  private devices(value: unknown): SeenDevice[] {
+    if (value === undefined) return [];
+    const isDevice = (device: unknown): device is SeenDevice => {
+      const d = device as Record<string, unknown> | null;
+      return typeof d?.name === 'string' && typeof d.address === 'string' && isWireInstant(d.firstSeen) && isWireInstant(d.lastSeen);
+    };
+    if (Array.isArray(value) && value.every(isDevice)) return value;
+    log.error('stateStore', null, 'Device list unreadable; started afresh', { filePath: this.filePath });
+    return [];
   }
 
   /** A file from before notes existed has none; a damaged list is reported and dropped like the journal. */
