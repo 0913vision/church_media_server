@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { SOCKET_CONFIG } from './constants/socketConfig.ts';
-import type { SocketData } from './constants/socketConfig.ts';
+import type { ServerSocket, SocketData } from './constants/socketConfig.ts';
 import type { ClientToServerEventsUnsafe, DeskNote, ServerToClientEvents } from './protocol.ts';
 import { DEVICE_CONFIG } from './constants/deviceConfig.ts';
 import { INITIAL_PLAYER_CONFIG, PLAYER_TIMING, VOLUME_MOVES } from './constants/playerConfig.ts';
@@ -145,6 +145,7 @@ class MediaServer {
       seenDevices = kept;
       persist();
     }, () => notifier.state({ devices: devices.list() }));
+    const connections = new Map<string, ServerSocket>();
 
     const player = new Player(
       new AudioDevice(new MpvClient(), initialConfig.currentSong, trackLibrary.songFiles(), () => ({
@@ -232,6 +233,7 @@ class MediaServer {
       levelMatcher,
       deckSettings,
       devices,
+      connections,
     };
 
     this.pingInterval = setInterval(() => {
@@ -248,11 +250,14 @@ class MediaServer {
         log.info('server', socket, 'Transport upgraded', { transport: transport.name });
       });
 
+      connections.set(socket.id, socket);
       registerHandlers(socket, deps);
 
       socket.on('disconnect', (reason) => {
         // Note(yoochan.kim): the admin lock is global and outlives a disconnect; only the admin session is dropped.
         log.info('server', socket, 'Socket disconnected', { reason });
+        connections.delete(socket.id);
+        clearTimeout(socket.data.proofWait);
         deps.devices.left(socket.id);
       });
     });

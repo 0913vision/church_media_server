@@ -330,12 +330,29 @@ export interface DeskUse {
 }
 
 /**
- * A device that has connected to this server, by the name it gave at hello, like a
- * router's list of clients. One entry per name.
+ * A device that has connected to this server, like a router's list of clients: one
+ * entry per key for a device that proved it holds one, and per name for one without —
+ * a device that gave a key but did not prove it included.
  */
 export interface KnownDevice {
+  /**
+   * Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for
+   * a device with a key, 'name:' and its name for one without. Value to pass to
+   * grantDeviceAdmin and revokeDeviceAdmin.
+   */
+  id: string;
   /** The name it gave at hello, e.g. 'Pro14' or '관리자 웹' */
   name: string;
+  /**
+   * Whether it proved a key: only such a device can be granted admin, since a name is
+   * only what a device says about itself
+   */
+  hasKey: boolean;
+  /**
+   * Whether an admin granted it admin rights, which it holds from each connection's
+   * proof on
+   */
+  admin: boolean;
   /** The network address it last connected from */
   address: string;
   /** Instant it first connected */
@@ -920,9 +937,11 @@ export const ATTRIBUTES = {
    */
   fadeOutMs: { access: 'rw', permission: 'admin', range: { min: 500, max: 10000 } },
   /**
-   * Every device that has ever connected, one per name, most recently seen first, at
-   * most 100 — whether it is connected now, where from, and when it was first and last
-   * seen. Kept across restarts. Read-only: devices are added by connecting.
+   * Every device that has ever connected, one per key or, for a device without one,
+   * per name; most recently seen first, at most 100 — whether it is connected now,
+   * where from, when it was first and last seen, and whether it was granted admin.
+   * Kept across restarts. Read-only: devices are added by connecting, and
+   * grantDeviceAdmin and revokeDeviceAdmin set admin.
    */
   devices: { access: 'ro' },
   /**
@@ -1145,6 +1164,28 @@ export const COMMANDS = {
    */
   dismissDeskNote: { permission: 'admin' },
   /**
+   * Prove this connection's device holds the private half of the key it gave at hello,
+   * by signing ready's challenge. The device is then listed by its key, and a device
+   * granted admin is admin on this connection from here — isAdmin comes true. Refused
+   * with invalidValue when no key was given, the challenge was already used, or the
+   * signature does not verify. A device that gave a key and has not proved it — a
+   * signature refused, or none within 10 seconds of ready — is listed by its name,
+   * which can never be granted admin.
+   */
+  proveDevice: { permission: 'any' },
+  /**
+   * Grant a device with a key admin rights: from its next proof on, and at once on any
+   * connection it has proved, it is admin without the password. Kept across restarts.
+   * Refused with invalidValue for a device that is not listed or has no key.
+   */
+  grantDeviceAdmin: { permission: 'admin' },
+  /**
+   * Take a device's granted admin rights away; any connection of it that is admin
+   * stops being so at once, even one that also gave the password. Refused with
+   * invalidValue for a device that is not listed.
+   */
+  revokeDeviceAdmin: { permission: 'admin' },
+  /**
    * Move the volume to a level over a stretch of time, the way a hand slides a fader;
    * the volume attribute follows it as it goes, and the level it ends at is kept like
    * any volume write. A volume write meanwhile takes over and ends the move, as does a
@@ -1348,9 +1389,11 @@ export interface State {
    */
   fadeOutMs: number;
   /**
-   * Every device that has ever connected, one per name, most recently seen first, at
-   * most 100 — whether it is connected now, where from, and when it was first and last
-   * seen. Kept across restarts. Read-only: devices are added by connecting.
+   * Every device that has ever connected, one per key or, for a device without one,
+   * per name; most recently seen first, at most 100 — whether it is connected now,
+   * where from, when it was first and last seen, and whether it was granted admin.
+   * Kept across restarts. Read-only: devices are added by connecting, and
+   * grantDeviceAdmin and revokeDeviceAdmin set admin.
    */
   devices: KnownDevice[];
   /**
@@ -1401,6 +1444,9 @@ export type InvokeRequest =
   | { command: 'cancelLevelMatch'; args: Record<string, never> }
   | { command: 'revertLevelMatch'; args: Record<string, never> }
   | { command: 'dismissDeskNote'; args: { id: string } }
+  | { command: 'proveDevice'; args: { signature: string } }
+  | { command: 'grantDeviceAdmin'; args: { id: string } }
+  | { command: 'revokeDeviceAdmin'; args: { id: string } }
   | { command: 'moveVolume'; args: { move: VolumeMove } }
   ;
 
@@ -1423,6 +1469,14 @@ export interface C2SPayloads {
     /** Human-readable device name shown to the admin, e.g. '본당 태블릿' */
     client: string;
     protocolVersion: number;
+    /**
+     * The device's public key: an EC P-256 key as SPKI DER, base64, its private half
+     * kept where the app cannot read it out (Android Keystore). The device then proves
+     * it with proveDevice, and is known by it rather than by its name; until it does,
+     * it is not listed, and if it does not, it is listed by its name. Null, or left
+     * out by an app from before keys, for a device known by its name only.
+     */
+    deviceKey: string | null;
   };
   /**
    * Ask for every attribute value, for example after waking from background. There is
@@ -1479,6 +1533,11 @@ export interface S2CPayloads {
      * boot.
      */
     contact: Contact;
+    /**
+     * 32 random bytes, base64, new for each connection: a device that gave a key at
+     * hello signs them with proveDevice. A device without a key ignores it.
+     */
+    challenge: string;
   };
   /**
    * Attributes that changed. Merge into the state held locally — absent fields are

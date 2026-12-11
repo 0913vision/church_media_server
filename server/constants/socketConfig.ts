@@ -26,6 +26,14 @@ export interface SocketData {
   client?: string;
   /** False until a hello with a protocol version this server speaks; no write or invoke before that. */
   accepted?: boolean;
+  /** The public key it gave at hello, if any: it is known by it once proveDevice has signed the challenge. */
+  deviceKey?: string;
+  /** What this connection's proveDevice must sign; used once. */
+  challenge?: string;
+  /** True once proveDevice has signed the challenge; a later failed proof leaves it so. */
+  proven?: boolean;
+  /** Lists a device that gave a key by its name if it has not proved it in time. */
+  proofWait?: ReturnType<typeof setTimeout>;
 }
 
 /** Inbound payloads are `unknown`, as they come from untrusted clients; each is narrowed before use. */

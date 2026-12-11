@@ -15,6 +15,11 @@ class AdminSessionManager {
     });
   }
 
+  /** A device's grant taken away: its connection stops being admin, however it became one. */
+  removeAdminSocket(socket: ServerSocket): void {
+    this.adminSockets.delete(socket);
+  }
+
   isAdminSocket(socket: ServerSocket): boolean {
     return this.adminSockets.has(socket);
   }

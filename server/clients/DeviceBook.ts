@@ -1,5 +1,6 @@
 import type { KnownDevice } from '../protocol.ts';
 import { formatInstant } from '../utils/instant.ts';
+import { nameId } from './deviceKeys.ts';
 
 /** What is kept of a device across restarts: whether it is connected is only ever now. */
 export type SeenDevice = Omit<KnownDevice, 'connected'>;
@@ -7,13 +8,15 @@ export type SeenDevice = Omit<KnownDevice, 'connected'>;
 const MAX_DEVICES = 100;
 
 /**
- * Every device that has connected, one per name, like a router's list of clients (the user's list, 2026-12).
+ * Every device that has connected, like a router's list of clients (the user's list, 2026-12).
  *
- * Note(yoochan.kim): by name, since a phone's address changes with the network and its name is what a person knows it by.
+ * Note(yoochan.kim): by key for a device that proved one, so a renamed phone stays one row and two named alike stay two;
+ * by name for one without, which is all an app from before keys can be. Only a keyed device can hold admin: a name is
+ * only what a device says about itself, and any client can say it.
  */
 class DeviceBook {
   private readonly seen = new Map<string, SeenDevice>();
-  /** The sockets each name has open now; a name can be open twice, as a page reloading is. */
+  /** The sockets each device has open now; a device can be open twice, as a page reloading is. */
   private readonly open = new Map<string, Set<string>>();
 
   constructor(
@@ -22,41 +25,82 @@ class DeviceBook {
     private readonly keep: (devices: readonly SeenDevice[]) => void,
     private readonly changed: () => void,
   ) {
-    for (const device of kept) this.seen.set(device.name, { ...device });
+    for (const device of kept) this.seen.set(device.id, { ...device });
   }
 
-  arrived(name: string, address: string, socketId: string): void {
+  /** A device that gave no key, or did not prove the one it gave: listed, never granted admin. */
+  byName(name: string, address: string, socketId: string): void {
+    this.arrived({ id: nameId(name), name, hasKey: false }, address, socketId);
+  }
+
+  arrived(device: { id: string; name: string; hasKey: boolean }, address: string, socketId: string): void {
+    // Note(yoochan.kim): a connection is one device's; a key proven late moves it off the name it was listed by.
+    for (const [id, sockets] of this.open) if (id !== device.id && sockets.delete(socketId) && sockets.size === 0) this.open.delete(id);
     const at = formatInstant(this.now());
-    const before = this.seen.get(name);
-    this.seen.set(name, { name, address: plainAddress(address), firstSeen: before?.firstSeen ?? at, lastSeen: at });
-    this.open.set(name, (this.open.get(name) ?? new Set()).add(socketId));
+    const before = this.seen.get(device.id);
+    this.seen.set(device.id, {
+      ...device, address: plainAddress(address), firstSeen: before?.firstSeen ?? at, lastSeen: at, admin: before?.admin ?? false,
+    });
+    this.open.set(device.id, (this.open.get(device.id) ?? new Set()).add(socketId));
     this.trim();
-    this.keep(this.kept());
-    this.changed();
+    this.save();
   }
 
   left(socketId: string): void {
-    for (const [name, sockets] of this.open) {
+    for (const [id, sockets] of this.open) {
       if (!sockets.delete(socketId)) continue;
-      if (sockets.size === 0) this.open.delete(name);
-      const device = this.seen.get(name);
+      if (sockets.size === 0) this.open.delete(id);
+      const device = this.seen.get(id);
       if (device) device.lastSeen = formatInstant(this.now());
-      this.keep(this.kept());
-      this.changed();
+      this.save();
       return;
     }
   }
 
   list(): KnownDevice[] {
-    return this.kept().map((device) => ({ ...device, connected: (this.open.get(device.name)?.size ?? 0) > 0 }));
+    return this.kept().map((device) => ({ ...device, connected: (this.open.get(device.id)?.size ?? 0) > 0 }));
+  }
+
+  isAdmin(id: string): boolean {
+    return this.seen.get(id)?.admin === true;
+  }
+
+  /** The sockets a device has open now, to grant or take admin on at once. */
+  socketsOf(id: string): string[] {
+    return [...(this.open.get(id) ?? [])];
+  }
+
+  /** False for a device not listed, or one without a key. */
+  grant(id: string): boolean {
+    const device = this.seen.get(id);
+    if (!device?.hasKey) return false;
+    device.admin = true;
+    this.save();
+    return true;
+  }
+
+  /** False for a device not listed. */
+  revoke(id: string): boolean {
+    const device = this.seen.get(id);
+    if (!device) return false;
+    device.admin = false;
+    this.save();
+    return true;
+  }
+
+  private save(): void {
+    this.keep(this.kept());
+    this.changed();
   }
 
   private kept(): SeenDevice[] {
     return [...this.seen.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));
   }
 
+  /** Note(yoochan.kim): one granted admin is never dropped to make room; it goes only when someone takes the grant away. */
   private trim(): void {
-    for (const device of this.kept().slice(MAX_DEVICES)) this.seen.delete(device.name);
+    const spare = this.kept().filter((device) => !device.admin);
+    for (const device of spare.slice(Math.max(0, MAX_DEVICES - (this.seen.size - spare.length)))) this.seen.delete(device.id);
   }
 }
 

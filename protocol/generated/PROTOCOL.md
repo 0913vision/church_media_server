@@ -58,7 +58,7 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `deskUse` | `DeskUse` | 읽기 전용 | — | What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside. |
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
-| `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per name, most recently seen first, at most 100 — whether it is connected now, where from, and when it was first and last seen. Kept across restarts. Read-only: devices are added by connecting. |
+| `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
 | `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts. |
 
 ## 명령 (인자를 받는 동작)
@@ -276,6 +276,36 @@ Set one desk note aside once a person has read it. It changes nothing on the des
 | --- | --- | --- |
 | `id` | `string` | Note id from the deskUse attribute |
 
+### `proveDevice`
+
+권한: any
+
+Prove this connection's device holds the private half of the key it gave at hello, by signing ready's challenge. The device is then listed by its key, and a device granted admin is admin on this connection from here — isAdmin comes true. Refused with invalidValue when no key was given, the challenge was already used, or the signature does not verify. A device that gave a key and has not proved it — a signature refused, or none within 10 seconds of ready — is listed by its name, which can never be granted admin.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `signature` | `string` | ECDSA with SHA-256 over the challenge's 32 bytes, DER, base64 — what Android Keystore's SHA256withECDSA gives |
+
+### `grantDeviceAdmin`
+
+권한: admin
+
+Grant a device with a key admin rights: from its next proof on, and at once on any connection it has proved, it is admin without the password. Kept across restarts. Refused with invalidValue for a device that is not listed or has no key.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | `string` | Device id from the devices attribute |
+
+### `revokeDeviceAdmin`
+
+권한: admin
+
+Take a device's granted admin rights away; any connection of it that is admin stops being so at once, even one that also gave the password. Refused with invalidValue for a device that is not listed.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | `string` | Device id from the devices attribute |
+
 ### `moveVolume`
 
 권한: admin
@@ -471,11 +501,14 @@ What the server is doing with the X32 for itself, and what it keeps from earlier
 
 ### KnownDevice
 
-A device that has connected to this server, by the name it gave at hello, like a router's list of clients. One entry per name.
+A device that has connected to this server, like a router's list of clients: one entry per key for a device that proved it holds one, and per name for one without — a device that gave a key but did not prove it included.
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
+| `id` | `string` | Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin and revokeDeviceAdmin. |
 | `name` | `string` | The name it gave at hello, e.g. 'Pro14' or '관리자 웹' |
+| `hasKey` | `boolean` | Whether it proved a key: only such a device can be granted admin, since a name is only what a device says about itself |
+| `admin` | `boolean` | Whether an admin granted it admin rights, which it holds from each connection's proof on |
 | `address` | `string` | The network address it last connected from |
 | `firstSeen` | `string` | Instant it first connected |
 | `lastSeen` | `string` | Instant it last connected or left |
@@ -500,6 +533,7 @@ First message after connecting. Identifies the client and declares the protocol 
 | --- | --- | --- |
 | `client` | `string` | Human-readable device name shown to the admin, e.g. '본당 태블릿' |
 | `protocolVersion` | `number` |  |
+| `deviceKey` | `string \| null` | The device's public key: an EC P-256 key as SPKI DER, base64, its private half kept where the app cannot read it out (Android Keystore). The device then proves it with proveDevice, and is known by it rather than by its name; until it does, it is not listed, and if it does not, it is listed by its name. Null, or left out by an app from before keys, for a device known by its name only. |
 
 ### `read`
 
@@ -539,6 +573,7 @@ Answer to hello: what this server speaks and what it supports. When accepted is 
 | `commands` | `string[]` | Commands this server implements. Hide controls for anything absent. |
 | `songs` | `Song[]` | Songs a user may select, with the names to show, in the order to show them. How many there are is the server's to say, so a client draws one control per entry rather than assuming a count — adding a song is then a server change alone. Fixed at boot. |
 | `contact` | `Contact` | Who a client should tell the user to call when something is broken. Fixed at boot. |
+| `challenge` | `string` | 32 random bytes, base64, new for each connection: a device that gave a key at hello signs them with proveDevice. A device without a key ignores it. |
 
 ### `state` _(전체 브로드캐스트)_
 

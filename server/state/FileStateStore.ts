@@ -106,7 +106,8 @@ class FileStateStore implements StateStore {
     if (value === undefined) return [];
     const isDevice = (device: unknown): device is SeenDevice => {
       const d = device as Record<string, unknown> | null;
-      return typeof d?.name === 'string' && typeof d.address === 'string' && isWireInstant(d.firstSeen) && isWireInstant(d.lastSeen);
+      return typeof d?.id === 'string' && typeof d.name === 'string' && typeof d.address === 'string'
+        && isWireInstant(d.firstSeen) && isWireInstant(d.lastSeen) && typeof d.hasKey === 'boolean' && typeof d.admin === 'boolean';
     };
     if (Array.isArray(value) && value.every(isDevice)) return value;
     log.error('stateStore', null, 'Device list unreadable; started afresh', { filePath: this.filePath });

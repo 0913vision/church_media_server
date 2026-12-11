@@ -14,6 +14,7 @@ import type Clock from './clock/Clock.ts';
 import type LevelMatcher from './level/LevelMatcher.ts';
 import type DeckSettings from './player/DeckSettings.ts';
 import type DeviceBook from './clients/DeviceBook.ts';
+import type { ServerSocket } from './constants/socketConfig.ts';
 
 /** Own module, so the attribute and command tables use it without importing the handlers that register them. */
 export interface ServerDeps {
@@ -41,6 +42,8 @@ export interface ServerDeps {
   levelMatcher: LevelMatcher;
   /** How long the deck's fades take, and the volume moves an admin keeps */
   deckSettings: DeckSettings;
-  /** Every device that has connected, one per name */
+  /** Every device that has connected, by its key or, without one, its name */
   devices: DeviceBook;
+  /** Every connection open now, by socket id, so a grant reaches a device's connections at once */
+  connections: ReadonlyMap<string, ServerSocket>;
 }

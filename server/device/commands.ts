@@ -9,6 +9,7 @@ import { runsOn, validate } from '../schedule/Schedule.ts';
 import { isYoutube } from '../tracks/Fetcher.ts';
 import { DeskHeldError } from '../console/DeskHolds.ts';
 import { asVolumeMove } from '../player/volumeMoves.ts';
+import { keyId, publicKeyOf, signedBy } from '../clients/deviceKeys.ts';
 import { log } from '../utils/logger.ts';
 
 /** Tagged, as the protocol is, so success and failure are both something the caller has to look at. */
@@ -26,6 +27,11 @@ export interface CommandSpec {
 
 function argsObject(args: unknown): Record<string, unknown> {
   return typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
+}
+
+/** The connections a device has open now, to grant or take admin on at once. */
+function connectionsOf(id: string, deps: ServerDeps): ServerSocket[] {
+  return deps.devices.socketsOf(id).flatMap((socketId) => deps.connections.get(socketId) ?? []);
 }
 
 /** Note(yoochan.kim): read before the calendar validates, so a missing track is unknownTrack, not invalidValue. */
@@ -373,6 +379,61 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
   revertLevelMatch: {
     async run(_args, deps) {
       return deps.levelMatcher.revert();
+    },
+  },
+
+  // Note(yoochan.kim): a device with a key is admin by an admin's grant rather than the password (the user, 2026-12-11).
+  proveDevice: {
+    async run(args, deps, socket) {
+      const key = publicKeyOf(socket.data.deviceKey);
+      const challenge = socket.data.challenge;
+      if (!key || !challenge || !signedBy(key, challenge, argsObject(args).signature)) {
+        log.warn('command', socket, 'A device did not prove its key');
+        // Note(yoochan.kim): still listed, by the name it gave, which can never be granted admin (the user, 2026-12-11).
+        if (!socket.data.proven && socket.data.client !== undefined) {
+          clearTimeout(socket.data.proofWait);
+          deps.devices.byName(socket.data.client, socket.handshake.address, socket.id);
+        }
+        return refuse(RejectReason.INVALID_VALUE);
+      }
+      clearTimeout(socket.data.proofWait);
+      socket.data.challenge = undefined;
+      socket.data.proven = true;
+      const id = keyId(key);
+      deps.devices.arrived({ id, name: socket.data.client ?? 'unknown', hasKey: true }, socket.handshake.address, socket.id);
+      log.info('command', socket, 'Device proved its key', { id });
+      if (deps.devices.isAdmin(id)) {
+        deps.adminSessionManager.addAdminSocket(socket);
+        deps.notifier.stateTo(socket, { isAdmin: true });
+        log.info('command', socket, 'Socket admin by its device\'s grant', { id });
+      }
+      return DONE;
+    },
+  },
+
+  grantDeviceAdmin: {
+    async run(args, deps) {
+      const id = argsObject(args).id;
+      if (typeof id !== 'string' || !deps.devices.grant(id)) return refuse(RejectReason.INVALID_VALUE);
+      for (const socket of connectionsOf(id, deps)) {
+        deps.adminSessionManager.addAdminSocket(socket);
+        deps.notifier.stateTo(socket, { isAdmin: true });
+      }
+      log.info('command', null, 'Device granted admin', { id });
+      return DONE;
+    },
+  },
+
+  revokeDeviceAdmin: {
+    async run(args, deps) {
+      const id = argsObject(args).id;
+      if (typeof id !== 'string' || !deps.devices.revoke(id)) return refuse(RejectReason.INVALID_VALUE);
+      for (const socket of connectionsOf(id, deps)) {
+        deps.adminSessionManager.removeAdminSocket(socket);
+        deps.notifier.stateTo(socket, { isAdmin: false });
+      }
+      log.info('command', null, 'Device admin taken away', { id });
+      return DONE;
     },
   },
 

@@ -7,6 +7,7 @@ import { ATTRIBUTE_IMPL, IMPLEMENTED_ATTRIBUTES, readState } from '../device/att
 import { COMMAND_IMPL, IMPLEMENTED_COMMANDS } from '../device/commands.ts';
 import { log } from '../utils/logger.ts';
 import { errorMessage } from '../utils/errors.ts';
+import { PROOF_WAIT_MS, newChallenge, publicKeyOf } from '../clients/deviceKeys.ts';
 
 function asObject(payload: unknown): Record<string, unknown> | null {
   return typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : null;
@@ -44,6 +45,12 @@ const registerHello = (socket: ServerSocket, deps: ServerDeps): void => {
 
       socket.data.client = client;
       socket.data.accepted = accepted;
+      // Note(yoochan.kim): a key is only taken on its word once proveDevice signs this; a bad one leaves the name.
+      const keyed = parsed?.deviceKey !== undefined && parsed.deviceKey !== null;
+      const key = publicKeyOf(parsed?.deviceKey);
+      socket.data.deviceKey = key ? (parsed!.deviceKey as string) : undefined;
+      socket.data.challenge = newChallenge();
+      if (keyed && !key) log.warn('hello', socket, 'A device key that is not an EC P-256 public key; known by its name', { client });
 
       if (!accepted) {
         log.warn('hello', socket, 'Client speaks a different protocol version', {
@@ -73,10 +80,20 @@ const registerHello = (socket: ServerSocket, deps: ServerDeps): void => {
         songs: deps.trackLibrary.deckSongs(),
         // Note(yoochan.kim): printed on clients' error screens, so the person on duty changes without an app release.
         contact: ADMIN_CONTACT,
+        challenge: socket.data.challenge,
       });
       deps.notifier.stateTo(socket, readState(deps, socket));
       // Note(yoochan.kim): after its full state, so the first patch a client sees is the whole device and not this news.
-      deps.devices.arrived(client, socket.handshake.address, socket.id);
+      clearTimeout(socket.data.proofWait);
+      if (!key) {
+        deps.devices.byName(client, socket.handshake.address, socket.id);
+      } else if (!socket.data.proven) {
+        socket.data.proofWait = setTimeout(() => {
+          if (!socket.connected || socket.data.proven) return;
+          log.warn('hello', socket, 'A device gave a key but did not prove it; known by its name', { client });
+          deps.devices.byName(client, socket.handshake.address, socket.id);
+        }, PROOF_WAIT_MS);
+      }
     } catch (error) {
       log.error('hello', socket, 'Error handling hello', { error: errorMessage(error) });
     }

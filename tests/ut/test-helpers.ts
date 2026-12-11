@@ -217,15 +217,14 @@ export class SocketTestHelper {
   // --- protocol v1 helpers ---
 
   /** A client must say hello before the server takes writes or invokes, so nearly every test starts here. */
-  async open(client = 'test-client'): Promise<{ ready: S2CPayloads['ready']; state: StatePatch }> {
+  async open(client = 'test-client', deviceKey?: string): Promise<{ ready: S2CPayloads['ready']; state: StatePatch }> {
     await this.connect();
     const readyP = this.waitFor<S2CPayloads['ready']>(S2C.READY);
     const stateP = this.waitFor<StatePatch>(S2C.STATE);
-    this.socket!.emit(C2S.HELLO, { client, protocolVersion: PROTOCOL_VERSION });
+    this.socket!.emit(C2S.HELLO, { client, protocolVersion: PROTOCOL_VERSION, ...(deviceKey ? { deviceKey } : {}) });
     return { ready: await readyP, state: await stateP };
   }
 
-  /** Reads every attribute, resolving the state that comes back. */
   /** The full state read answers with; a patch someone else's change sends meanwhile is not the answer. */
   read(): Promise<StatePatch> {
     return new Promise((resolve, reject) => {
