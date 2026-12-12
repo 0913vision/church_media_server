@@ -29,6 +29,7 @@ const RUN_ON_EARLY_MS = 2000;
 const RUN_ON_WAIT_MS = 300;
 const RUN_ON_POLL_MS = 5;
 // Note(yoochan.kim): a track joined part-way is put where the timeline will be this far on, room for opening and seeking it (100–200ms on the Pi).
+// A seek deep into a long file takes seconds (3.7s at 11526s into 통성기도); the cue waits it out and the join starts that much behind.
 const JOIN_LEAD_MS = 500;
 
 /** A library track as one flow scheduled it: same audio, that flow's level */

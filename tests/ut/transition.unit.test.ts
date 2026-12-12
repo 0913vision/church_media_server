@@ -45,6 +45,21 @@ class FakeMpv {
   }
 }
 
+/** As mpv 0.32 did on the Pi deep into 통성기도: the new time reads back at once while it goes on seeking for a while. */
+function seeksFor(mpv: FakeMpv, ms: number): { playedMidSeek: () => boolean } {
+  let playedMidSeek = false;
+  const set = mpv.setProperty.bind(mpv);
+  mpv.setProperty = (property: string, value: string): void => {
+    if (property === 'pause' && value === 'no' && mpv.props.seeking === 'yes') playedMidSeek = true;
+    set(property, value);
+    if (property === 'playback-time') {
+      mpv.props.seeking = 'yes';
+      setTimeout(() => { mpv.props.seeking = 'no'; }, ms);
+    }
+  };
+  return { playedMidSeek: () => playedMidSeek };
+}
+
 function deck(): { mpv: FakeMpv; device: InstanceType<DeviceCtor>; player: InstanceType<PlayerCtor> } {
   const mpv = new FakeMpv();
   const device = new AudioDevice(mpv as unknown as MpvClient, 'calm', { calm: '/audio/calm.mp3' });
@@ -88,6 +103,23 @@ describe('A run moving from one of its tracks to the next', () => {
 
     assert.ok(took < 600, `the fade in took ${took}ms with 300ms of the track left`);
     assert.ok(mpv.calls.includes('playback-time=12'));
+  });
+
+  test('a seek deep into a long file is waited out before anything plays, so the whole fade is heard', async () => {
+    const { mpv, device } = deck();
+    const seeking = seeksFor(mpv, 400);
+    const started = Date.now();
+    await device.playFileAt('/audio/long.mp3', 11526, false);
+
+    assert.equal(seeking.playedMidSeek(), false, 'unpaused while mpv was still seeking');
+    assert.ok(Date.now() - started >= 400 + FADE_IN_MS - 50, `seek and fade over in ${Date.now() - started}ms`);
+  });
+
+  test('a run\'s track cued part-way is ready only once mpv has finished seeking', async () => {
+    const { mpv, device } = deck();
+    seeksFor(mpv, 300);
+    await device.cueFileAt('/audio/long.mp3', 11526);
+    assert.equal(mpv.props.seeking, 'no');
   });
 
   test('a track joined part-way is sought and faded in, which is what the fade is for', async () => {

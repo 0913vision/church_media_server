@@ -15,6 +15,8 @@ export const DEVICE_CONFIG = {
   PROPERTY_SET_RETRY_DELAY_MS: 50,
   // Note(yoochan.kim): a seek reads back up to a frame or block off, so it is compared within a tolerance.
   PLAYBACK_TIME_TOLERANCE_SEC: 0.5,
+  // Note(yoochan.kim): how long a seek may still be going after it reads back: 3.7s at 11526s into 통성기도 (Pi, 2026-12-12).
+  SEEK_SETTLE_MAX_MS: 15000,
 
   // Note(yoochan.kim): below this it is a fresh start: a timer's ms of lateness is inaudible, a fade over it is not.
   SEEK_AUDIBLE_SEC: 0.5,

@@ -195,6 +195,25 @@ class AudioDevice implements AudioOutput {
     if (!succeeded) {
       throw new Error(`Failed to set playback time after ${attempts} attempts`);
     }
+    await this.untilSought(targetTime);
+  }
+
+  /**
+   * Note(yoochan.kim): mpv reads the new time back at once and goes on seeking, the longer the deeper into a long file
+   * (measured on the Pi, 2026-12-12: 3.7s at 11526s into 통성기도). Played meanwhile, the fade ran over silence and the
+   * music came in at full level; finished first, it sounds 0.2s after play, faded in.
+   */
+  private async untilSought(targetTime: number): Promise<void> {
+    const started = Date.now();
+    while (this.mpv.getProperty("seeking") === "yes") {
+      if (Date.now() - started > DEVICE_CONFIG.SEEK_SETTLE_MAX_MS) {
+        log.warn('audioDevice', null, 'Seek still not finished, going on', { at: targetTime, waitedMs: Date.now() - started });
+        return;
+      }
+      await this.delay(DEVICE_CONFIG.PROPERTY_SET_RETRY_DELAY_MS);
+    }
+    const tookMs = Date.now() - started;
+    if (tookMs > 0) log.info('audioDevice', null, 'Seek finished', { at: targetTime, tookMs });
   }
 
   async loadLastSongTime(song: SongId): Promise<void> {
