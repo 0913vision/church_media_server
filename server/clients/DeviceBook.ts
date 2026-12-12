@@ -88,6 +88,15 @@ class DeviceBook {
     return true;
   }
 
+  /** Note(yoochan.kim): never one connected now, which would be gone from the list while still on the line. */
+  forget(id: string): 'forgotten' | 'notListed' | 'connected' {
+    if (!this.seen.has(id)) return 'notListed';
+    if (this.open.has(id)) return 'connected';
+    this.seen.delete(id);
+    this.save();
+    return 'forgotten';
+  }
+
   private save(): void {
     this.keep(this.kept());
     this.changed();

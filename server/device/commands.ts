@@ -437,6 +437,17 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
     },
   },
 
+  forgetDevice: {
+    async run(args, deps) {
+      const id = argsObject(args).id;
+      const outcome = typeof id === 'string' ? deps.devices.forget(id) : 'notListed';
+      if (outcome === 'notListed') return refuse(RejectReason.INVALID_VALUE);
+      if (outcome === 'connected') return refuse(RejectReason.DEVICE_CONNECTED);
+      log.info('command', null, 'Device forgotten', { id });
+      return DONE;
+    },
+  },
+
   // Note(yoochan.kim): a hand sliding the fader, kept as a preset or typed in (the user's list, 2026-12).
   moveVolume: {
     async run(args, deps) {

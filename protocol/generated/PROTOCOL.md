@@ -58,7 +58,7 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `deskUse` | `DeskUse` | 읽기 전용 | — | What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside. |
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
-| `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
+| `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
 | `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts. |
 
 ## 명령 (인자를 받는 동작)
@@ -306,6 +306,16 @@ Take a device's granted admin rights away; any connection of it that is admin st
 | --- | --- | --- |
 | `id` | `string` | Device id from the devices attribute |
 
+### `forgetDevice`
+
+권한: admin
+
+Take a device off the devices list, its granted admin rights with it. A device that connects again is listed anew, as on its first connection. Refused with deviceConnected while it is connected, and invalidValue for a device that is not listed.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | `string` | Device id from the devices attribute |
+
 ### `moveVolume`
 
 권한: admin
@@ -346,7 +356,7 @@ Who may write an attribute or invoke a command
 
 Why a write or invoke was refused. Sent only to the client that issued it, so it can explain itself instead of appearing to do nothing.
 
-`"unknownTarget"` · `"notWritable"` · `"invalidValue"` · `"invalidPassword"` · `"notAdmin"` · `"adminLocked"` · `"adminUnlocked"` · `"deviceBusy"` · `"unknownTrack"` · `"unknownFlow"` · `"flowActive"` · `"noFlow"` · `"windowPassed"` · `"musicOutsideLock"` · `"deckSong"` · `"trackInUse"` · `"unknownUpload"` · `"titleTaken"` · `"tooLarge"` · `"fetchFailed"` · `"fetchBusy"` · `"consoleHeld"` · `"levelMatching"` · `"deckPlaying"` · `"deckMuted"` · `"notMeasuring"` · `"outOfReach"` · `"noticeTrack"` · `"noticeMissing"` · `"countdownOutsideLock"` · `"countdownOverlapsMusic"` · `"noticesOverlap"` · `"countdownUnderway"` · `"protocolMismatch"`
+`"unknownTarget"` · `"notWritable"` · `"invalidValue"` · `"invalidPassword"` · `"notAdmin"` · `"adminLocked"` · `"adminUnlocked"` · `"deviceBusy"` · `"unknownTrack"` · `"unknownFlow"` · `"flowActive"` · `"noFlow"` · `"windowPassed"` · `"musicOutsideLock"` · `"deckSong"` · `"trackInUse"` · `"unknownUpload"` · `"titleTaken"` · `"tooLarge"` · `"fetchFailed"` · `"fetchBusy"` · `"consoleHeld"` · `"levelMatching"` · `"deckPlaying"` · `"deckMuted"` · `"notMeasuring"` · `"outOfReach"` · `"noticeTrack"` · `"noticeMissing"` · `"countdownOutsideLock"` · `"countdownOverlapsMusic"` · `"noticesOverlap"` · `"countdownUnderway"` · `"deviceConnected"` · `"protocolMismatch"`
 
 ### LevelFailure
 
@@ -505,7 +515,7 @@ A device that has connected to this server, like a router's list of clients: one
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
-| `id` | `string` | Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin and revokeDeviceAdmin. |
+| `id` | `string` | Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin, revokeDeviceAdmin and forgetDevice. |
 | `name` | `string` | The name it gave at hello, e.g. 'Pro14' or '관리자 웹' |
 | `hasKey` | `boolean` | Whether it proved a key: only such a device can be granted admin, since a name is only what a device says about itself |
 | `admin` | `boolean` | Whether an admin granted it admin rights, which it holds from each connection's proof on |

@@ -125,6 +125,35 @@ describe('A device known by its key', () => {
     }
   });
 
+  test('a device is forgotten only by an admin and only once it has left, and every screen is told', async () => {
+    const person = await admin('keys-admin-4');
+    const watcher = new SocketTestHelper();
+    const keys = deviceKeys();
+    let device: SocketTestHelper | undefined;
+    try {
+      await watcher.open('forget-watcher');
+      const first = await proven('forgotten-phone', keys, person);
+      device = first.device;
+      watcher.invoke('forgetDevice', { id: first.listed.id });
+      assert.equal(await watcher.waitForRejected('forgetDevice'), RejectReason.NOT_ADMIN);
+      person.invoke('forgetDevice', { id: first.listed.id });
+      assert.equal(await person.waitForRejected('forgetDevice'), RejectReason.DEVICE_CONNECTED);
+
+      const left = person.waitForState((patch) => patch.devices?.some((d) => d.id === first.listed.id && !d.connected) === true);
+      device.disconnect();
+      await left;
+      const gone = watcher.waitForState((patch) => patch.devices !== undefined && !patch.devices.some((d) => d.id === first.listed.id));
+      person.invoke('forgetDevice', { id: first.listed.id });
+      await gone;
+      person.invoke('forgetDevice', { id: first.listed.id });
+      assert.equal(await person.waitForRejected('forgetDevice'), RejectReason.INVALID_VALUE, 'no longer listed');
+    } finally {
+      device?.disconnect();
+      watcher.disconnect();
+      person.disconnect();
+    }
+  });
+
   test('a device known by name cannot be granted admin, and only an admin grants', async () => {
     const person = await admin('keys-admin-2');
     const viewer = new SocketTestHelper();

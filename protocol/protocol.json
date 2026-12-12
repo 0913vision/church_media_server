@@ -72,6 +72,7 @@
         "COUNTDOWN_OVERLAPS_MUSIC": "countdownOverlapsMusic",
         "NOTICES_OVERLAP": "noticesOverlap",
         "COUNTDOWN_UNDERWAY": "countdownUnderway",
+        "DEVICE_CONNECTED": "deviceConnected",
         "PROTOCOL_MISMATCH": "protocolMismatch"
       }
     },
@@ -213,7 +214,7 @@
     "KnownDevice": {
       "description": "A device that has connected to this server, like a router's list of clients: one entry per key for a device that proved it holds one, and per name for one without — a device that gave a key but did not prove it included.",
       "fields": {
-        "id": { "type": "string", "description": "Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin and revokeDeviceAdmin." },
+        "id": { "type": "string", "description": "Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin, revokeDeviceAdmin and forgetDevice." },
         "name": { "type": "string", "description": "The name it gave at hello, e.g. 'Pro14' or '관리자 웹'" },
         "hasKey": { "type": "boolean", "description": "Whether it proved a key: only such a device can be granted admin, since a name is only what a device says about itself" },
         "admin": { "type": "boolean", "description": "Whether an admin granted it admin rights, which it holds from each connection's proof on" },
@@ -743,7 +744,7 @@
       "range": { "min": 500, "max": 10000 }
     },
     "devices": {
-      "description": "Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting, and grantDeviceAdmin and revokeDeviceAdmin set admin.",
+      "description": "Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.",
       "type": "KnownDevice[]",
       "access": "ro"
     },
@@ -911,6 +912,13 @@
     },
     "revokeDeviceAdmin": {
       "description": "Take a device's granted admin rights away; any connection of it that is admin stops being so at once, even one that also gave the password. Refused with invalidValue for a device that is not listed.",
+      "permission": "admin",
+      "args": {
+        "id": { "type": "string", "description": "Device id from the devices attribute" }
+      }
+    },
+    "forgetDevice": {
+      "description": "Take a device off the devices list, its granted admin rights with it. A device that connects again is listed anew, as on its first connection. Refused with deviceConnected while it is connected, and invalidValue for a device that is not listed.",
       "permission": "admin",
       "args": {
         "id": { "type": "string", "description": "Device id from the devices attribute" }

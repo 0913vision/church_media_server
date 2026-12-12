@@ -81,6 +81,7 @@ class RejectReason(str, Enum):
     COUNTDOWN_OVERLAPS_MUSIC = "countdownOverlapsMusic"
     NOTICES_OVERLAP = "noticesOverlap"
     COUNTDOWN_UNDERWAY = "countdownUnderway"
+    DEVICE_CONNECTED = "deviceConnected"
     PROTOCOL_MISMATCH = "protocolMismatch"
 
 
@@ -258,7 +259,7 @@ class KnownDevice(TypedDict):
     name for one without — a device that gave a key but did not prove it
     included.
     """
-    id: str  # Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin and revokeDeviceAdmin.
+    id: str  # Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for a device with a key, 'name:' and its name for one without. Value to pass to grantDeviceAdmin, revokeDeviceAdmin and forgetDevice.
     name: str  # The name it gave at hello, e.g. 'Pro14' or '관리자 웹'
     hasKey: bool  # Whether it proved a key: only such a device can be granted admin, since a name is only what a device says about itself
     admin: bool  # Whether an admin granted it admin rights, which it holds from each connection's proof on
@@ -822,7 +823,7 @@ class State(TypedDict):
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
-    devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
 
@@ -850,7 +851,7 @@ class StatePatch(TypedDict, total=False):
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
-    devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
 
@@ -1193,6 +1194,16 @@ class RevokeDeviceAdminArgs(TypedDict):
     id: str  # Device id from the devices attribute
 
 
+class ForgetDeviceArgs(TypedDict):
+    """
+    Take a device off the devices list, its granted admin rights with it. A
+    device that connects again is listed anew, as on its first connection.
+    Refused with deviceConnected while it is connected, and invalidValue for a
+    device that is not listed.
+    """
+    id: str  # Device id from the devices attribute
+
+
 class MoveVolumeArgs(TypedDict):
     """
     Move the volume to a level over a stretch of time, the way a hand slides a
@@ -1265,6 +1276,7 @@ COMMANDS: dict[str, dict] = {
     "proveDevice": {"permission": "any"},
     "grantDeviceAdmin": {"permission": "admin"},
     "revokeDeviceAdmin": {"permission": "admin"},
+    "forgetDevice": {"permission": "admin"},
     "moveVolume": {"permission": "admin"},
 }
 

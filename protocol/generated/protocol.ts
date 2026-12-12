@@ -90,6 +90,7 @@ export const RejectReason = {
   COUNTDOWN_OVERLAPS_MUSIC: 'countdownOverlapsMusic',
   NOTICES_OVERLAP: 'noticesOverlap',
   COUNTDOWN_UNDERWAY: 'countdownUnderway',
+  DEVICE_CONNECTED: 'deviceConnected',
   PROTOCOL_MISMATCH: 'protocolMismatch',
 } as const;
 export type RejectReason = (typeof RejectReason)[keyof typeof RejectReason];
@@ -338,7 +339,7 @@ export interface KnownDevice {
   /**
    * Which device this is: 'key:' and the first 16 hex of its public key's SHA-256 for
    * a device with a key, 'name:' and its name for one without. Value to pass to
-   * grantDeviceAdmin and revokeDeviceAdmin.
+   * grantDeviceAdmin, revokeDeviceAdmin and forgetDevice.
    */
   id: string;
   /** The name it gave at hello, e.g. 'Pro14' or '관리자 웹' */
@@ -940,8 +941,8 @@ export const ATTRIBUTES = {
    * Every device that has ever connected, one per key or, for a device without one,
    * per name; most recently seen first, at most 100 — whether it is connected now,
    * where from, when it was first and last seen, and whether it was granted admin.
-   * Kept across restarts. Read-only: devices are added by connecting, and
-   * grantDeviceAdmin and revokeDeviceAdmin set admin.
+   * Kept across restarts. Read-only: devices are added by connecting and taken off by
+   * forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
    */
   devices: { access: 'ro' },
   /**
@@ -1186,6 +1187,13 @@ export const COMMANDS = {
    */
   revokeDeviceAdmin: { permission: 'admin' },
   /**
+   * Take a device off the devices list, its granted admin rights with it. A device
+   * that connects again is listed anew, as on its first connection. Refused with
+   * deviceConnected while it is connected, and invalidValue for a device that is not
+   * listed.
+   */
+  forgetDevice: { permission: 'admin' },
+  /**
    * Move the volume to a level over a stretch of time, the way a hand slides a fader;
    * the volume attribute follows it as it goes, and the level it ends at is kept like
    * any volume write. A volume write meanwhile takes over and ends the move, as does a
@@ -1392,8 +1400,8 @@ export interface State {
    * Every device that has ever connected, one per key or, for a device without one,
    * per name; most recently seen first, at most 100 — whether it is connected now,
    * where from, when it was first and last seen, and whether it was granted admin.
-   * Kept across restarts. Read-only: devices are added by connecting, and
-   * grantDeviceAdmin and revokeDeviceAdmin set admin.
+   * Kept across restarts. Read-only: devices are added by connecting and taken off by
+   * forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
    */
   devices: KnownDevice[];
   /**
@@ -1447,6 +1455,7 @@ export type InvokeRequest =
   | { command: 'proveDevice'; args: { signature: string } }
   | { command: 'grantDeviceAdmin'; args: { id: string } }
   | { command: 'revokeDeviceAdmin'; args: { id: string } }
+  | { command: 'forgetDevice'; args: { id: string } }
   | { command: 'moveVolume'; args: { move: VolumeMove } }
   ;
 

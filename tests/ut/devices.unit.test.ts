@@ -72,6 +72,24 @@ describe('Every device that has connected', () => {
     assert.equal(devices.isAdmin('key:aa'), false);
   });
 
+  test('a device not connected is forgotten with its grant, and listed anew when it comes back', () => {
+    const { devices, saved, later } = book();
+    devices.arrived(keyed('aa', 'Pro14'), '192.168.0.128', 's1');
+    devices.grant('key:aa');
+    assert.equal(devices.forget('key:aa'), 'connected', 'never one still on the line');
+    assert.equal(devices.forget('key:zz'), 'notListed');
+    devices.left('s1');
+    assert.equal(devices.forget('key:aa'), 'forgotten');
+    assert.deepEqual(devices.list(), []);
+    assert.deepEqual(saved.at(-1), [], 'written down');
+
+    later(1000);
+    devices.arrived(keyed('aa', 'Pro14'), '192.168.0.128', 's2');
+    const back = devices.list()[0]!;
+    assert.equal(back.firstSeen, '2026-12-11T21:00:01.000', 'first seen again');
+    assert.equal(back.admin, false, 'its grant went with it');
+  });
+
   test('what was kept comes back, not connected, and is written down as it changes', () => {
     const kept: SeenDevice[] = [{
       id: 'key:aa', name: '효진의 S22', address: '192.168.0.140', firstSeen: '2026-12-01T09:00:00.000',
