@@ -21,7 +21,8 @@ export const PLAYER_TIMING = {
 export const VOLUME_MOVES = {
   STEP_MS: 50,
   MAX_OVER_MS: 60_000,
-  MAX_PRESETS: 8,
+  // Note(yoochan.kim): six fit one row on a phone, where eight pushed the keys off the screen (mockup, 2026-12-11).
+  MAX_PRESETS: 6,
   // Note(yoochan.kim): "0으로 3초 40으로 2초 70으로 1초" from the user's list; an admin edits them from there.
   FIRST_PRESETS: [{ to: 0, overMs: 3000 }, { to: 40, overMs: 2000 }, { to: 70, overMs: 1000 }],
 } as const;

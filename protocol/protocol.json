@@ -748,7 +748,7 @@
       "access": "ro"
     },
     "volumePresets": {
-      "description": "Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts.",
+      "description": "Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.",
       "type": "VolumeMove[]",
       "access": "rw",
       "permission": "admin"

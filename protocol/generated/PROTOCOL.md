@@ -59,7 +59,7 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
 | `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
-| `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 8 — each run with moveVolume. Kept across restarts. |
+| `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts. |
 
 ## 명령 (인자를 받는 동작)
 

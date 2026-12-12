@@ -945,7 +945,7 @@ export const ATTRIBUTES = {
    */
   devices: { access: 'ro' },
   /**
-   * Volume moves an admin keeps at hand, in the order to show them, at most 8 — each
+   * Volume moves an admin keeps at hand, in the order to show them, at most 6 — each
    * run with moveVolume. Kept across restarts.
    */
   volumePresets: { access: 'rw', permission: 'admin' },
@@ -1397,7 +1397,7 @@ export interface State {
    */
   devices: KnownDevice[];
   /**
-   * Volume moves an admin keeps at hand, in the order to show them, at most 8 — each
+   * Volume moves an admin keeps at hand, in the order to show them, at most 6 — each
    * run with moveVolume. Kept across restarts.
    */
   volumePresets: VolumeMove[];
