@@ -1,13 +1,17 @@
 // A stand-in for church-media-server, protocol v3, for testing a client without the Pi.
 //
 // It speaks the same events with the same payloads, checks a device key the way the server does (the signature is
-// verified for real), and runs the four Stream Deck keys' writes and commands with the server's refusals, in the
-// server's order, sending its patches in the order the server sends them. It can also refuse anything, go silent,
-// drop every connection, and restart. Only socket.io is needed. docs/CLIENTS.md says what a client must do; the
-// contract test (tests/ut/fake-server.test.ts) runs one script against this and the real server and compares them.
+// verified for real), and runs the Stream Deck keys' writes and commands with the server's refusals, in the server's
+// order, sending its patches in the order the server sends them: playback, volume, mute, the song, a volume move, a
+// calendar entry's run, and the X32 put where a service starts. It can also refuse anything, go silent, drop every
+// connection, restart, and stand in for a desk that is switched off or held. Only socket.io is needed.
+// docs/CLIENTS.md says what a client must do; the contract test (tests/ut/fake-server.test.ts) runs one script against
+// this and the real server and compares them.
 //
-// Not modelled: songs and tracks, the X32, level measurement, a run's countdown, the fade a run makes taking the deck.
-// An attribute or a command this fake does not list in ready is one a client must treat as absent.
+// Not modelled: the track library, where a song is (every play fades in, which the server does for its songs and for
+// a track picked up part-way), level measurement, a run's countdown, the fade a run makes taking the deck, and the
+// desk beyond the two inputs the server reports. An attribute or a command this fake does not list in ready is one a
+// client must treat as absent.
 //
 // In a test:   const fake = await startFakeMediaServer({ schedule: [...] }); ... await fake.close();
 // By hand:     node fake-server/fake-media-server.mjs 3999   (then type help)
@@ -25,15 +29,24 @@ const MOVE_STEP_MS = 50;
 const PROOF_WAIT_MS = 10_000;
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
+/** The Pi's panel songs, in ready.songs' order, each with the level it comes back to when chosen. */
 const DEFAULT_SONGS = [
-  { id: 'fervent', title: '통성기도' },
-  { id: 'calm', title: '피아노 찬송가' },
+  { id: 'calm', title: '피아노 찬송가', volume: 67 },
+  { id: 'fervent', title: '통성기도', volume: 47 },
 ];
 const DEFAULT_TRACKS = [
-  { id: 'fervent', title: '통성기도', durationSec: 13_000 },
   { id: 'calm', title: '피아노 찬송가', durationSec: 3_600 },
+  { id: 'fervent', title: '통성기도', durationSec: 13_000 },
   { id: 'prelude', title: '예배 전 찬양', durationSec: 60 },
 ];
+/** The inputs the server drives on the room's X32, as its console attribute lists them. */
+const INPUTS = [
+  { id: 'aux', label: '음악 재생기', nominalDb: 0, strips: ['Aux 5'] },
+  { id: 'mic', label: '목사님 마이크', nominalDb: -2.5, strips: ['Ch 1', 'Ch 2'] },
+];
+/** As on the server: the inputs a few tens of ms apart, then the main 500ms after the matrix. */
+const INPUT_STEP_MS = 50;
+const MAIN_DELAY_MS = 500;
 
 /** The wire's one time shape, YYYY-MM-DDTHH:MM:SS.sss, church time (here the machine's own clock). */
 export function formatInstant(date) {
@@ -105,10 +118,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {object} [options]
  * @param {number} [options.port] 0 (the default) picks a free one; read it back from `port` or `url`
  * @param {string} [options.host] '127.0.0.1' by default; '0.0.0.0' to be reached from another machine
- * @param {{id: string, title: string}[]} [options.songs] ready.songs
+ * @param {{id: string, title: string, volume?: number}[]} [options.songs] ready.songs, each with the level a song change
+ *   sets (50 when left out)
  * @param {{id: string, title: string, durationSec: number}[]} [options.tracks] what a calendar entry's music may name
  * @param {object[]} [options.schedule] the calendar, ScheduleEntry[] as the protocol writes it
- * @param {object} [options.state] attributes to start from instead of the defaults (paused, 50, unmuted, ...)
+ * @param {object} [options.state] attributes to start from instead of the defaults (paused, 50, unmuted, the first
+ *   song on the deck, both inputs read off)
  * @param {number} [options.fadeInMs] how long a play fades in, holding audioLock (the server: 2000)
  * @param {number} [options.fadeOutMs] how long a pause fades out, holding audioLock (the server: 2500)
  * @param {number} [options.pingIntervalMs] how often ping is sent (the server: 30000)
@@ -121,18 +136,29 @@ export async function startFakeMediaServer(options = {}) {
   const fadeInMs = options.fadeInMs ?? 2000;
   const fadeOutMs = options.fadeOutMs ?? 2500;
 
+  /** The desk: whether it answers, whether the server holds part of it, and each input's switch as it last answered. */
+  const desk = { answering: true, held: false, on: Object.fromEntries(INPUTS.map((input) => [input.id, false])) };
+  const consoleNow = () => INPUTS.map((input) => ({
+    ...structuredClone(input),
+    state: desk.answering ? { kind: 'read', on: desk.on[input.id], db: input.nominalDb } : { kind: 'unknown' },
+  }));
+
   const state = {
     playback: 'paused',
     volume: 50,
     mute: 'unmuted',
+    song: songs[0].id,
+    deck: { source: 'song' },
+    loop: true,
     adminLock: false,
     audioLock: false,
     flow: { phase: 'idle' },
     schedule: structuredClone(options.schedule ?? []),
+    console: consoleNow(),
     ...structuredClone(options.state ?? {}),
   };
   const attributes = [...Object.keys(state), 'isAdmin'];
-  const commands = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow'];
+  const commands = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole'];
 
   /** id → { id, name, hasKey, admin, sockets } */
   const devices = new Map();
@@ -155,7 +181,12 @@ export async function startFakeMediaServer(options = {}) {
     Object.assign(state, patch);
     if (!silent && !closed) io.emit('state', patch);
   };
-  const fullState = (socket) => ({ ...structuredClone(state), isAdmin: socket.data.admin === true });
+  /** As on the server, a read during a run's music says its track is on the deck, though no patch ever told it. */
+  const fullState = (socket) => ({
+    ...structuredClone(state),
+    ...(run?.deckHeld && run.trackId ? { deck: { source: 'track', id: run.trackId } } : {}),
+    isAdmin: socket.data.admin === true,
+  });
   const isAdmin = (socket) => socket.data.admin === true;
 
   function device(id, name, hasKey) {
@@ -216,7 +247,7 @@ export async function startFakeMediaServer(options = {}) {
       for (const scheduled of part.tracks) {
         const track = tracks.find((known) => known.id === scheduled.id);
         if (!track) return { ok: false, reason: 'unknownTrack' };
-        list.push({ title: track.title, ms: track.durationSec * 1000, volume: scheduled.volume });
+        list.push({ id: track.id, title: track.title, ms: track.durationSec * 1000, volume: scheduled.volume });
       }
       music = { endsAt: ends, tracks: list };
     }
@@ -259,6 +290,7 @@ export async function startFakeMediaServer(options = {}) {
           at(new Date(Math.max(start, begins)), () => {
             if (!current.deckHeld) stopMove();
             current.deckHeld = true;
+            current.trackId = track.id;
             current.playing = { title: track.title, index: index + 1, total: music.tracks.length };
             tell({ playback: 'playing', volume: track.volume, flow: status() });
           });
@@ -267,6 +299,7 @@ export async function startFakeMediaServer(options = {}) {
       });
       at(music.endsAt, () => {
         current.deckHeld = false;
+        current.trackId = undefined;
         current.playing = undefined;
         tell({ playback: 'paused', volume: current.restoreVolume, flow: status() });
       });
@@ -316,6 +349,22 @@ export async function startFakeMediaServer(options = {}) {
       check: (value) => deckTaken() ?? (state.audioLock ? 'deviceBusy' : value === 'muted' || value === 'unmuted' ? null : 'invalidValue'),
       async apply(value) {
         return value === state.mute ? {} : { mute: value };
+      },
+    },
+    song: {
+      audio: true,
+      check(value) {
+        const taken = deckTaken();
+        if (taken) return taken;
+        if (!songs.some((song) => song.id === value)) return 'invalidValue';
+        const same = value === state.song && state.deck.source === 'song';
+        return !same && state.playback === 'playing' ? 'deckPlaying' : null;
+      },
+      // As on the server: told after the lock is let go, the new song paused at its beginning and at its own level.
+      async apply(value) {
+        if (value === state.song && state.deck.source === 'song') return {};
+        const level = songs.find((song) => song.id === value).volume ?? 50;
+        return { song: value, playback: 'paused', volume: level, deck: { source: 'song' }, loop: true };
       },
     },
     adminLock: {
@@ -377,6 +426,19 @@ export async function startFakeMediaServer(options = {}) {
     async stopFlow() {
       if (!run) return 'noFlow';
       finish();
+      return null;
+    },
+    // As on the server: anyone the gate lets through; refused before anything reaches the desk, otherwise silent, even
+    // when the desk is off. Each input switched on and its fader put back, the mute group, the matrix, then the main.
+    async initializeConsole(_args, socket) {
+      if (state.adminLock && !isAdmin(socket)) return 'adminLocked';
+      if (desk.held) return 'consoleHeld';
+      for (const input of INPUTS) {
+        desk.on[input.id] = true;
+        if (desk.answering) tell({ console: consoleNow() });
+        await sleep(INPUT_STEP_MS);
+      }
+      await sleep(MAIN_DELAY_MS);
       return null;
     },
   };
@@ -538,12 +600,25 @@ export async function startFakeMediaServer(options = {}) {
     drop() {
       for (const socket of io.sockets.sockets.values()) socket.conn.close();
     },
-    /** As the server restarting: paused, the gate open, no run, every connection closed; volume, mute and schedule kept. */
+    /**
+     * The room's desk: `answering: false` as one switched off (both inputs read unknown, initializeConsole still not
+     * refused), `held: true` as the server holding part of it for a countdown or a measurement (initializeConsole
+     * refused consoleHeld), `on: {aux: false}` as a hand at the desk. What changes the reading is told to everyone.
+     */
+    desk(change = {}) {
+      if (typeof change.held === 'boolean') desk.held = change.held;
+      for (const [id, on] of Object.entries(change.on ?? {})) if (id in desk.on) desk.on[id] = on === true;
+      if (typeof change.answering === 'boolean') desk.answering = change.answering;
+      if (change.on !== undefined || change.answering !== undefined) tell({ console: consoleNow() });
+    },
+    /** As the server restarting: paused, the song back on the deck, the gate open, no run, every connection closed. */
     restart() {
       stopMove();
       if (run) run.timers.forEach(clearTimeout);
       run = undefined;
-      Object.assign(state, { playback: 'paused', audioLock: false, adminLock: false, flow: { phase: 'idle' } });
+      Object.assign(state, {
+        playback: 'paused', deck: { source: 'song' }, loop: true, audioLock: false, adminLock: false, flow: { phase: 'idle' },
+      });
       for (const socket of io.sockets.sockets.values()) socket.conn.close();
     },
     async close() {
@@ -559,7 +634,7 @@ export async function startFakeMediaServer(options = {}) {
 const HELP = `commands:
   state | devices | grant <id> | revoke <id>
   refuse <target> <reason> [times] | refuse off
-  silent | loud | drop | restart | set <json patch> | quit`;
+  silent | loud | drop | restart | set <json patch> | desk <json, e.g. {"answering":false}> | quit`;
 
 /** Run by hand: a gate-only entry runnable all day, so 자동진행 시작 has something to start. */
 async function main() {
@@ -591,6 +666,7 @@ async function main() {
       else if (word === 'drop') fake.drop();
       else if (word === 'restart') fake.restart();
       else if (word === 'set') fake.set(JSON.parse(rest.join(' ')));
+      else if (word === 'desk') fake.desk(JSON.parse(rest.join(' ')));
       else if (word === 'quit') {
         await fake.close();
         process.exit(0);

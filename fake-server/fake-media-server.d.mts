@@ -9,7 +9,7 @@ export declare function deviceIdOf(publicKey: string): string;
 export interface FakeOptions {
   port?: number;
   host?: string;
-  songs?: { id: string; title: string }[];
+  songs?: { id: string; title: string; volume?: number }[];
   tracks?: { id: string; title: string; durationSec: number }[];
   schedule?: unknown[];
   state?: Record<string, unknown>;
@@ -40,6 +40,7 @@ export interface FakeMediaServer {
   refuseNothing(): void;
   silent(on?: boolean): void;
   drop(): void;
+  desk(change?: { answering?: boolean; held?: boolean; on?: Record<string, boolean> }): void;
   restart(): void;
   close(): Promise<void>;
 }

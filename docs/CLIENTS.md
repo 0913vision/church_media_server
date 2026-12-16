@@ -187,7 +187,29 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
   today's window has closed), `flowActive` (any run already in flight, an auto-started one included),
   `countdownUnderway`. A saved entry is checked when it is saved, so `unknownTrack`, `musicOutsideLock`,
   `noticeMissing` and the countdown reasons mean the library or the calendar changed under it.
-- Stopping a run is `invoke {command: 'stopFlow', args: {}}` (admin; `noFlow` when none). Not one of the four keys.
+- Stopping a run is `invoke {command: 'stopFlow', args: {}}` (admin; `noFlow` when none). The admin web's [중단]
+  sends it at once, with no confirmation; the phone app has no stop.
+
+### The other keys of the user's layout
+
+- **시작/정지 toggle:** `write {field: 'playback', value: 'playing' | 'paused'}`. Start fades in over `fadeInMs` (2.0 s
+  on the Pi) at `state.volume`, the level the deck keeps across pauses and restarts: `{audioLock: true}`,
+  `{playback: 'playing'}` as the sound starts, `{audioLock: false}` once the fade is over. Stop is key 1.
+- **The song a key is for:** `song` is the panel's song, one of `ready.songs` (`'calm'` 피아노 찬송가 and `'fervent'`
+  통성기도 on the Pi). Match by id: a panel song cannot be renamed over the protocol. It is on the deck when `deck` is
+  `{source: 'song'}`; `{source: 'track', id}` is a library track an admin put on, which a move or a play acts on just
+  the same. **A run's own track is never told as `deck`:** while a run holds the deck (`flow` `playing`, or
+  `holding` with `deckHeld`), `deck` stays as last told, and only a `read` then reports the run's track, with nothing
+  telling it back afterwards. So a key for one song checks `deck.source === 'song' && song === id` and that no run
+  holds the deck.
+- **x32 초기화** (the app's own, a two-finger hold and [네]): `invoke {command: 'initializeConsole', args: {}}`, open to
+  anyone the gate lets through. It switches on 음악 재생기 (aux in 5) and 목사님 마이크 (ch 1 and 2) and puts their
+  faders back (0, −2.5 and +3.5 dB), releases mute group 1, sets matrix 1 to −9 dB and on, then 500 ms later the main
+  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk. Refused at once with `adminLocked` (gate on,
+  not admin) or `consoleHeld` (a countdown or a level measurement holds part of it), before anything is sent.
+  Otherwise nothing answers, not even when the desk is switched off: `console` is the only sign, each input
+  `{kind: 'unknown'}` while the desk does not answer and `{kind: 'read', on, db}` once it does, told when the reading
+  changes. The app says "본당 음향을 예배와 동일하게 맞췄어요" when it is done.
 
 ### What a key needs to draw itself
 
@@ -198,6 +220,8 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 | `playback` | `'playing'` or `'paused'` |
 | `volume` | The level sounding now, 0 to 100 on the X32 fader's shape (100 = 0 dB, 70 = −9, 50 = −20). During a run, the run's level |
 | `mute` | `'muted'` or `'unmuted'` |
+| `song`, `deck` | The panel's song, and whether it is what is on the deck (above: a run's track is not told) |
+| `console` | 음악 재생기 and 목사님 마이크 as the X32 last answered, or `unknown` while it does not |
 | `audioLock` | A fade or a move under way: keys 1 to 3 would be `deviceBusy`. After key 2 or 3, its `false` is the move landing |
 | `flow.phase` | 자동진행: `'idle'` is off; `'waiting'`, `'holding'`, `'playing'` are on, `flow.id` saying which entry. `playing`, or `holding` with `deckHeld`, means keys 1 to 3 are refused |
 | `schedule` | Entry names and ids for key 4 |
@@ -220,22 +244,27 @@ fake.refuse('moveVolume', 'flowActive', 1);  // the next one refused with that r
 fake.silent();        // answers nothing, sends no ping or patch, keeps the connection; fake.silent(false) to resume
 fake.drop();          // closes every connection as a Wi-Fi drop does; socket.io-client reconnects by itself
 fake.restart();       // as the server restarting: paused, gate open, no run, connections closed
+fake.desk({ answering: false });  // the X32 switched off; { held: true } a countdown holding it; { on: { aux: false } } a hand at it
 fake.set({ flow: { phase: 'idle' } });  // change attributes as the server would on its own, telling everyone
 fake.state(); fake.devices(); fake.received;  // what it holds, who connected, everything clients sent
 await fake.close();
 ```
 
-Options: `port`, `host` (`'0.0.0.0'` to reach it from another machine), `songs`, `tracks` (what an entry's music may
+Options: `port`, `host` (`'0.0.0.0'` to reach it from another machine), `songs` (each with the `volume` a song change
+sets; by default the Pi's two, 67 and 47), `tracks` (what an entry's music may
 name, with lengths), `schedule`, `state` (attributes to start from), `fadeInMs`/`fadeOutMs` (2000/2500 as on the
 server), `pingIntervalMs` (30000), `admins` (device ids granted from the start).
 
 By hand, for trying a real Stream Deck against it: `node fake-server/fake-media-server.mjs 3999`, then type `help`.
 It starts with one gate-only entry, `demo`, runnable all day.
 
-It models `playback`, `volume`, `mute`, `adminLock`, `audioLock`, `isAdmin`, `flow` and `schedule`, and the commands
-`proveDevice`, `moveVolume`, `startScheduledFlow` and `stopFlow`. A run's gate, its music phases and the deck taken and
-given back follow the entry's times on the machine's clock; the fade a run makes taking the deck, a countdown,
-songs, the X32 and the rest are not modelled and are not listed in its `ready`.
+It models `playback`, `volume`, `mute`, `song`, `deck`, `loop` (read only), `adminLock`, `audioLock`, `isAdmin`,
+`flow`, `schedule` and `console`, and the commands `proveDevice`, `moveVolume`, `startScheduledFlow`, `stopFlow` and
+`initializeConsole`. A run's gate, its music phases and the deck taken and given back follow the entry's times on the
+machine's clock, a read during its music reporting its track as the server does. Every play fades in over
+`fadeInMs` (the server does so for its songs, and for a track only when picked up part-way). The fade a run makes
+taking the deck, a countdown, the track library, the desk beyond its two inputs and the rest are not modelled and
+are not listed in its `ready`.
 
 ## 7. Gaps and open questions
 
@@ -246,5 +275,8 @@ songs, the X32 and the rest are not modelled and are not listed in its `ready`.
    `{audioLock: false}` after the press is the move's end.
 4. **Changed 2026-12-17 (the user):** a volume move holds the deck until it lands, as a fade does. Before, key 1
    during a rising move stopped the move and faded out; now it is refused with `deviceBusy` until the move has
-   landed. A move to the level already playing now sends `audioLock` true and false. On the Pi only with the user's
-   word.
+   landed. A move to the level already playing now sends `audioLock` true and false. On the Pi since 2026-12-17
+   06:18.
+5. **A run's track is not told as `deck`** (§5): a connected client keeps the deck it was last told through a run,
+   and one that reads during a run's music is left with the run's track afterwards. A server question, put to the
+   user; until it is settled, judge a run by `flow`.

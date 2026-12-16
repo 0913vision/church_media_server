@@ -16,8 +16,16 @@ const { startFakeMediaServer, deviceIdOf, clockOf } = (await import(
 before(() => ensureServer());
 after(() => stopServer());
 
-const MODELLED = ['playback', 'volume', 'mute', 'adminLock', 'audioLock', 'flow', 'isAdmin'] as const;
-const KEY_COMMANDS = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow'];
+const MODELLED = ['playback', 'volume', 'mute', 'song', 'deck', 'loop', 'adminLock', 'audioLock', 'flow', 'isAdmin', 'console'] as const;
+const KEY_COMMANDS = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole'];
+
+type ConsoleEntry = { id: string; state: { kind: string; on?: boolean } };
+
+/** Each input's switch as the desk last answered: the trace's word for a console reading. */
+function consoleReading(inputs: unknown): string {
+  return (inputs as ConsoleEntry[]).map((input) =>
+    `${input.id}:${input.state.kind === 'read' ? (input.state.on ? 'on' : 'off') : 'unknown'}`).join(' ');
+}
 const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -43,6 +51,8 @@ class KeyClient {
   private waiters: { matches: () => boolean; resolve: () => void }[] = [];
   /** The way the volume last went since audioLock last changed: a move's steps are one ↑ however its refusals fall among them. */
   private way: string | undefined;
+  /** The console reading last noted: the mock desk tells every step and the X32 only a change, so only a change is noted. */
+  private reading: string | undefined;
 
   constructor(url: string, readonly keys: { publicKey: string; privateKey: KeyObject }) {
     this.socket = io(url, { reconnection: true });
@@ -86,7 +96,12 @@ class KeyClient {
   private onState(patch: Record<string, unknown>): void {
     const kept = MODELLED.filter((key) => key in patch);
     if (kept.length === MODELLED.length) {
+      this.reading = consoleReading(patch.console);
       this.note('state (full)');
+    } else if (kept.length === 1 && kept[0] === 'console') {
+      const reading = consoleReading(patch.console);
+      if (reading !== this.reading) this.note(`console ${reading}`);
+      this.reading = reading;
     } else if (kept.length === 1 && kept[0] === 'volume' && typeof this.state.volume === 'number') {
       const now = patch.volume as number;
       const way = now > this.state.volume ? 'volume ↑' : now < this.state.volume ? 'volume ↓' : 'volume =';
@@ -96,7 +111,10 @@ class KeyClient {
       if (kept.includes('audioLock')) this.way = undefined;
       for (const key of kept) {
         const value = patch[key];
-        this.note(key === 'flow' ? `flow ${(value as { phase: string }).phase}` : `${key} ${String(value)}`);
+        if (key === 'flow') this.note(`flow ${(value as { phase: string }).phase}`);
+        else if (key === 'deck') this.note(`deck ${(value as { source: string }).source}`);
+        else if (key === 'console') this.note(`console ${consoleReading(value)}`);
+        else this.note(`${key} ${String(value)}`);
       }
     }
     Object.assign(this.state, patch);
@@ -158,12 +176,15 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
     await target.grant(deviceIdOf(keys.publicKey));
     await key.until(() => key.state.isAdmin === true);
 
-    // Note(yoochan.kim): muted and paused at 20 before anything plays, so the real server's run is silent.
+    // Note(yoochan.kim): muted and paused at 20, the first song on the deck, before anything plays, so the real server's run is silent.
     key.recording = false;
     key.write('mute', 'muted');
     await key.until(() => key.state.mute === 'muted');
     if (key.state.playback === 'playing') key.write('playback', 'paused');
     await key.until(() => key.state.playback === 'paused');
+    const [first, second] = (key.ready!.songs as { id: string }[]).map((song) => song.id);
+    if (key.state.song !== first) key.write('song', first);
+    await key.until(() => key.state.song === first && key.state.audioLock === false);
     key.write('volume', 20);
     await key.until(() => key.state.volume === 20);
     await target.schedule(gateEntry(typeof key.state.clockOffsetSec === 'number' ? key.state.clockOffsetSec : 0));
@@ -188,6 +209,17 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
     key.invoke('moveVolume', { move: { to: 80, overMs: 3000 } });
     await key.until(() => key.state.playback === 'paused');
 
+    // The 재생기 (the LLP window): another song while paused, and back, each paused at its own level.
+    key.write('song', second);
+    await key.until(() => key.state.song === second);
+    key.write('song', first);
+    await key.until(() => key.state.song === first);
+
+    // x32 초기화: open to anyone the gate lets through; only the desk's answers come back, never an acknowledgement.
+    key.invoke('initializeConsole');
+    await key.until(() => consoleReading(key.state.console) === 'aux:on mic:on');
+    await pause(700);
+
     // 자동진행 시작: an unknown entry, nothing to stop, then the gate-only entry started and stopped.
     key.invoke('startScheduledFlow', { id: 'contract-none' });
     await key.until(() => key.trace.includes('rejected startScheduledFlow unknownFlow'));
@@ -200,6 +232,9 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
     const refused = other.waitForRejected('playback');
     other.write('playback', 'paused');
     key.trace.push(`panel: rejected playback ${await refused}`);
+    const held = other.waitForRejected('initializeConsole');
+    other.invoke('initializeConsole', {});
+    key.trace.push(`panel: rejected initializeConsole ${await held}`);
 
     key.invoke('stopFlow');
     await key.until(() => (key.state.flow as { phase: string }).phase === 'idle' && key.state.adminLock === false);
@@ -211,31 +246,48 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
   }
 }
 
-const EXPECTED = [
-  '→ playback', 'rejected playback protocolMismatch',
-  'ready', 'state (full)',
-  '→ moveVolume', 'rejected moveVolume notAdmin',
-  '→ proveDevice', 'isAdmin true',
-  '→ moveVolume', 'audioLock true', 'volume ↓', 'playback playing', 'volume ↑', 'audioLock false',
-  '→ moveVolume', 'audioLock true', 'volume ↑',
-  '→ playback', 'rejected playback deviceBusy', '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false',
-  '→ playback', 'audioLock true',
-  '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false', 'playback paused',
-  '→ startScheduledFlow', 'rejected startScheduledFlow unknownFlow',
-  '→ stopFlow', 'rejected stopFlow noFlow',
-  '→ startScheduledFlow', 'flow waiting', 'adminLock true', 'flow holding',
-  'panel: rejected playback adminLocked',
-  '→ stopFlow', 'adminLock false', 'flow idle',
-];
+type SongLevel = { id: string; title: string; volume: number };
+
+/** What the key is told, each song changed to paused at its own level. */
+function expected([first, second]: SongLevel[]): string[] {
+  const chosen = (song: SongLevel): string[] => [
+    '→ song', 'audioLock true', 'audioLock false',
+    'playback paused', `volume ${song.volume}`, `song ${song.id}`, 'deck song', 'loop true',
+  ];
+  return [
+    '→ playback', 'rejected playback protocolMismatch',
+    'ready', 'state (full)',
+    '→ moveVolume', 'rejected moveVolume notAdmin',
+    '→ proveDevice', 'isAdmin true',
+    '→ moveVolume', 'audioLock true', 'volume ↓', 'playback playing', 'volume ↑', 'audioLock false',
+    '→ moveVolume', 'audioLock true', 'volume ↑',
+    '→ playback', 'rejected playback deviceBusy', '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false',
+    '→ playback', 'audioLock true',
+    '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false', 'playback paused',
+    ...chosen(second!), ...chosen(first!),
+    '→ initializeConsole', 'console aux:on mic:off', 'console aux:on mic:on',
+    '→ startScheduledFlow', 'rejected startScheduledFlow unknownFlow',
+    '→ stopFlow', 'rejected stopFlow noFlow',
+    '→ startScheduledFlow', 'flow waiting', 'adminLock true', 'flow holding',
+    'panel: rejected playback adminLocked',
+    'panel: rejected initializeConsole adminLocked',
+    '→ stopFlow', 'adminLock false', 'flow idle',
+  ];
+}
 
 describe('The fake media server against the real one', () => {
   test('the four keys get the same answers, in the same order, from the real server and the fake', async () => {
     const admin = new SocketTestHelper();
-    await admin.open('contract-admin');
+    const { ready } = await admin.open('contract-admin');
     const authed = admin.waitForState((patch) => patch.isAdmin === true);
     admin.invoke('authenticate', { password: TEST_ADMIN_PASSWORD });
     await authed;
     const before = await admin.read();
+    // Note(yoochan.kim): the fake is given the real server's songs and levels, so both are held to one trace.
+    const songs: SongLevel[] = ready.songs.map((song) => ({
+      ...song, volume: before.tracks!.find((track) => track.id === song.id)!.volume,
+    }));
+    const EXPECTED = expected(songs);
     const keys = deviceKeys();
     const id = deviceIdOf(keys.publicKey);
     try {
@@ -259,6 +311,8 @@ describe('The fake media server against the real one', () => {
       assert.deepEqual(trace, EXPECTED);
     } finally {
       admin.invoke('deleteFlow', { id: 'contract-gate' });
+      admin.write('song', before.song);
+      await pause(300);
       admin.write('volume', before.volume);
       admin.write('mute', before.mute);
       admin.write('fadeOutMs', before.fadeOutMs);
@@ -268,7 +322,7 @@ describe('The fake media server against the real one', () => {
       admin.disconnect();
     }
 
-    const fake = await startFakeMediaServer({ fadeInMs: 300, fadeOutMs: 500 });
+    const fake = await startFakeMediaServer({ songs, fadeInMs: 300, fadeOutMs: 500 });
     try {
       const trace = await runKeys({
         url: fake.url,
@@ -329,6 +383,53 @@ describe('The fake media server against the real one', () => {
       fake.restart();
       await key.until(() => hellos === 3 && key.state.isAdmin === true && key.state.playback === 'paused', 10_000);
       assert.equal(fake.devices().filter((device) => device.connected).length, 1);
+    } finally {
+      key.socket.disconnect();
+      await fake.close();
+    }
+  });
+
+  test('the fake\'s desk can be held or switched off, and a run\'s track is on the deck only for a read, as on the server', async () => {
+    const keys = deviceKeys();
+    const now = new Date();
+    const fake = await startFakeMediaServer({
+      admins: [deviceIdOf(keys.publicKey)],
+      schedule: [{
+        id: 'music-now',
+        name: '음악 시험',
+        weekdays: WEEK,
+        autoStart: false,
+        lock: { at: clockOf(now), until: { kind: 'clock', at: clockOf(new Date(now.getTime() + 120_000)) } },
+        parts: [{ kind: 'music', tracks: [{ id: 'prelude', volume: 40 }], endsAt: clockOf(new Date(now.getTime() + 60_000)) }],
+      }],
+    });
+    const key = new KeyClient(fake.url, keys);
+    key.socket.on('connect', () => key.hello());
+    key.socket.on('ready', () => key.prove());
+    key.recording = true;
+    try {
+      await key.until(() => key.state.isAdmin === true);
+
+      fake.desk({ held: true });
+      key.invoke('initializeConsole');
+      await key.until(() => key.trace.includes('rejected initializeConsole consoleHeld'));
+
+      fake.desk({ held: false, answering: false });
+      await key.until(() => consoleReading(key.state.console) === 'aux:unknown mic:unknown');
+      key.invoke('initializeConsole');
+      await pause(800);
+      assert.equal(key.trace.filter((line) => line.startsWith('rejected initializeConsole')).length, 1, 'a desk switched off is not a refusal');
+      fake.desk({ answering: true });
+      await key.until(() => consoleReading(key.state.console) === 'aux:on mic:on');
+
+      key.invoke('startScheduledFlow', { id: 'music-now' });
+      await key.until(() => (key.state.flow as { phase: string }).phase === 'playing');
+      assert.deepEqual(key.state.deck, { source: 'song' }, 'no patch tells the deck');
+      key.socket.emit('read', {});
+      await key.until(() => (key.state.deck as { source: string }).source === 'track');
+      assert.deepEqual(key.state.deck, { source: 'track', id: 'prelude' });
+      key.invoke('stopFlow');
+      await key.until(() => (key.state.flow as { phase: string }).phase === 'idle');
     } finally {
       key.socket.disconnect();
       await fake.close();
