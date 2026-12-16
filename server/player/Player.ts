@@ -129,7 +129,7 @@ class Player {
   async play({ onSounding, fadeFromStart = false, fadeMs }: { onSounding?: () => void; fadeFromStart?: boolean; fadeMs?: number } = {}): Promise<void> {
     await this.rewindIfLongPaused();
     const fade = fadeFromStart || this.device.isPartWay();
-    log.info('player', null, 'Play', { ...this.where(), fade: fade ? 'in' : 'none' });
+    log.info('player', null, 'Play', { ...this.where(), fade: fade && fadeMs !== 0 ? 'in' : 'none' });
     try {
       await this.device.resume(fade, () => {
         this.state.state = PlaybackState.PLAYING;

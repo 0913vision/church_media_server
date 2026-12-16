@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { SocketTestHelper, ensureServer, stopServer, TEST_ADMIN_PASSWORD } from './test-helpers.ts';
-import { PlaybackState, RejectReason } from '../../server/protocol.ts';
+import { MuteState, PlaybackState, RejectReason } from '../../server/protocol.ts';
 
 before(() => ensureServer());
 after(() => stopServer());
@@ -15,7 +15,7 @@ async function admin(name: string): Promise<SocketTestHelper> {
   return helper;
 }
 
-// Note(yoochan.kim): the deck stays paused throughout, so a volume moving changes nothing anyone hears.
+// Note(yoochan.kim): the deck is paused, or muted when a move starts it, so a volume moving changes nothing anyone hears.
 describe('The deck\'s settings and moving the volume, over the wire', () => {
   test('fade lengths are an admin\'s to set within their range, and every screen is told', async () => {
     const person = await admin('settings-admin');
@@ -80,30 +80,62 @@ describe('The deck\'s settings and moving the volume, over the wire', () => {
     }
   });
 
-  test('moving the volume slides it to the level, every screen following, and a non-admin cannot', async () => {
+  // Note(yoochan.kim): muted before the first move, since a move now starts a paused deck.
+  test('moving the volume starts a paused deck at 0 and slides to the level, every screen following, and a non-admin cannot', async () => {
     const person = await admin('move-admin');
     const viewer = new SocketTestHelper();
     const before = await person.read();
     try {
       await viewer.open('move-viewer');
       assert.notEqual(before.playback, PlaybackState.PLAYING, 'the deck must be paused for this test');
+      const muted = person.waitForState((patch) => patch.mute !== undefined);
+      person.write('mute', MuteState.MUTED);
+      assert.equal((await muted).mute, MuteState.MUTED);
       viewer.invoke('moveVolume', { move: { to: 10, overMs: 100 } });
       assert.equal(await viewer.waitForRejected('moveVolume'), RejectReason.NOT_ADMIN);
       person.invoke('moveVolume', { move: { to: 101, overMs: 100 } });
       assert.equal(await person.waitForRejected('moveVolume'), RejectReason.INVALID_VALUE);
 
-      const target = before.volume === 20 ? 30 : 20;
-      const seen: number[] = [];
-      const landed = viewer.waitForState((patch) => {
-        if (patch.volume !== undefined) seen.push(patch.volume);
+      if (before.volume === 0) {
+        const raised = viewer.waitForState((patch) => patch.volume === 10);
+        person.write('volume', 10);
+        await raised;
+      }
+      const zero = viewer.waitForState((patch) => patch.volume === 0, 3000);
+      person.invoke('moveVolume', { move: { to: 0, overMs: 100 } });
+      await zero;
+      assert.equal((await person.read()).playback, PlaybackState.PAUSED, 'a move to 0 only sets a paused deck\'s level');
+
+      const target = 30;
+      const started: number[] = [];
+      const playing = viewer.waitForState((patch) => patch.playback === PlaybackState.PLAYING, 3000);
+      const risen = viewer.waitForState((patch) => {
+        if (patch.volume !== undefined) started.push(patch.volume);
         return patch.volume === target;
       }, 3000);
       person.invoke('moveVolume', { move: { to: target, overMs: 400 } });
+      await Promise.all([playing, risen]);
+      assert.ok(started.length >= 3 && started[0]! < 10, `a paused deck rose from 0: ${started}`);
+      assert.equal((await person.read()).audioLock, false, 'no fade is left holding the deck');
+
+      const next = 20;
+      const seen: number[] = [];
+      const landed = viewer.waitForState((patch) => {
+        if (patch.volume !== undefined) seen.push(patch.volume);
+        return patch.volume === next;
+      }, 3000);
+      person.invoke('moveVolume', { move: { to: next, overMs: 400 } });
       await landed;
-      assert.ok(seen.length >= 2, `it slid rather than jumped: ${seen}`);
-      assert.equal((await person.read()).volume, target);
+      assert.ok(seen.length >= 2, `a deck playing slid rather than jumped: ${seen}`);
+      const after = await person.read();
+      assert.equal(after.volume, next);
+      assert.equal(after.playback, PlaybackState.PLAYING);
     } finally {
+      const paused = person.waitForState((patch) => patch.playback === PlaybackState.PAUSED, 8000);
+      person.write('playback', PlaybackState.PAUSED);
+      await paused.catch(() => {});
       person.write('volume', before.volume);
+      person.write('mute', before.mute ?? MuteState.UNMUTED);
       await new Promise((resolve) => setTimeout(resolve, 100));
       person.disconnect();
       viewer.disconnect();

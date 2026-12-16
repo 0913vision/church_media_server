@@ -1208,11 +1208,13 @@ class MoveVolumeArgs(TypedDict):
     """
     Move the volume to a level over a stretch of time, the way a hand slides a
     fader; the volume attribute follows it as it goes, and the level it ends
-    at is kept like any volume write. A volume write meanwhile takes over and
-    ends the move, as does a song change or anything taking the deck. Refused
-    with flowActive or levelMatching while a run or a measurement has the
-    deck, deviceBusy during a fade, and invalidValue for a move outside
-    VolumeMove's ranges.
+    at is kept like any volume write. A paused deck is started at 0 and rises
+    to the level (playback told as it starts), so '47 over 1s' is one press
+    whether the music is on or not; a move to 0 only sets a paused deck's
+    level. A volume write meanwhile takes over and ends the move, as does a
+    song change or anything taking the deck. Refused with flowActive or
+    levelMatching while a run or a measurement has the deck, deviceBusy during
+    a fade, and invalidValue for a move outside VolumeMove's ranges.
     """
     move: VolumeMove
 

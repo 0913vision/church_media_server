@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { RejectReason } from '../protocol.ts';
+import { PlaybackState, RejectReason } from '../protocol.ts';
 import type { CommandName, StatePatch } from '../protocol.ts';
 import { ADMIN_CONFIG } from '../constants/authConfig.ts';
 import { verifyPassword } from '../auth/password.ts';
@@ -456,6 +456,15 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       if (deps.flowRunner.ownsDeck()) return refuse(RejectReason.FLOW_ACTIVE);
       if (deps.levelMatcher.ownsDeck()) return refuse(RejectReason.LEVEL_MATCHING);
       if (deps.lockCoordinator.getLockState().audio) return refuse(RejectReason.DEVICE_BUSY);
+      // Note(yoochan.kim): a paused deck starts at 0 and rises, "꺼져 있으면 0부터 커지는 거" (the user, 2026-12-16); a move to 0 only sets it.
+      if (!deps.player.isPlaying() && move.to > 0) {
+        const ran = await deps.lockCoordinator.withAudioLock(true, async () => {
+          deps.player.setVolume(0);
+          deps.notifier.state({ volume: 0 });
+          await deps.player.play({ onSounding: () => deps.notifier.state({ playback: PlaybackState.PLAYING }), fadeMs: 0 });
+        });
+        if (!ran) return refuse(RejectReason.DEVICE_BUSY);
+      }
       deps.player.moveVolume(move, (volume) => deps.notifier.state({ volume }));
       return DONE;
     },
