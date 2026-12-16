@@ -258,6 +258,23 @@ describe('Moving the volume over time (unit)', () => {
     assert.equal(player.getVolume(), 65);
   });
 
+  test('pausing stops a move where it is and keeps that level, so nothing pushes the fade out back up', async () => {
+    const { device, player, saved, clock } = makePlayer({ ...BASE_CONFIG, serverVolume: 50 });
+    await player.play();
+    player.moveVolume({ to: 80, overMs: 1000 }, () => {});
+    clock.now = 300;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await player.pause();
+    const reached = player.getVolume();
+    const setsAtPause = device.volumeCalls.length;
+    clock.now = 2000;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.ok(reached > 50 && reached < 80, `stopped part-way: ${reached}`);
+    assert.equal(device.volumeCalls.length, setsAtPause, 'nothing set the level after the pause began');
+    assert.equal(player.getVolume(), reached);
+    assert.equal(saved.at(-1)?.serverVolume, reached, 'kept where it stopped');
+  });
+
   test('over no time it is a plain volume change', () => {
     const { player } = makePlayer({ ...BASE_CONFIG, serverVolume: 50 });
     const told: number[] = [];

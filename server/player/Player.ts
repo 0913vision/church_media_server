@@ -116,6 +116,14 @@ class Player {
     this.moving = undefined;
   }
 
+  /** Stopped where it is and kept there, as a volume write would be. */
+  private endMove(): void {
+    if (!this.moving) return;
+    this.stopMove();
+    this.persist(this.snapshot());
+    log.info('player', null, 'Volume move stopped', { volume: this.liveVolume });
+  }
+
   fadeInMs(): number {
     return this.device.fadeInMs();
   }
@@ -156,6 +164,8 @@ class Player {
   }
 
   async pause(): Promise<void> {
+    // Note(yoochan.kim): a move left running set the level back up under the fade out, every 50ms until it landed.
+    this.endMove();
     log.info('player', null, 'Pause', { ...this.where(), fade: 'out' });
     try {
       await this.device.pause();
@@ -170,6 +180,7 @@ class Player {
   /** No fade: a run's notice cut short must stop at once, since a count fading away is still heard as a count. */
   async cut(): Promise<void> {
     if (!this.isPlaying()) return;
+    this.endMove();
     log.info('player', null, 'Cut', { ...this.where(), fade: 'none' });
     try {
       await this.device.pause(false);

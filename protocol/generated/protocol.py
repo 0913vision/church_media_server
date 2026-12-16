@@ -1212,7 +1212,8 @@ class MoveVolumeArgs(TypedDict):
     to the level (playback told as it starts), so '47 over 1s' is one press
     whether the music is on or not; a move to 0 only sets a paused deck's
     level. A volume write meanwhile takes over and ends the move, as does a
-    song change or anything taking the deck. Refused with flowActive or
+    song change or anything taking the deck; a pause ends it where it is, the
+    level reached kept, and fades out from there. Refused with flowActive or
     levelMatching while a run or a measurement has the deck, deviceBusy during
     a fade, and invalidValue for a move outside VolumeMove's ranges.
     """
