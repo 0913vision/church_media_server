@@ -100,7 +100,9 @@ Server to client:
 | `ping` | `{at: 'YYYY-MM-DDTHH:MM:SS.sss', offsetSec: number}` every 30 s: church time now |
 
 - **There is no acknowledgement and no request id.** Success shows only as the state changing; failure as
-  `rejected` naming the target. Pausing what is paused is accepted and sends nothing. A volume move always sends
+  `rejected` naming the target. Pausing what is paused is accepted and sends only `{audioLock: true}` and at once
+  `{audioLock: false}`, to every client: a `playback` or `song` write takes the lock even when it changes nothing, so
+  another client's no-op shows up as a brief pair too. A volume move always sends
   `{audioLock: true}` as it starts and `{audioLock: false}` as it lands, even to the level already playing. Compare
   against the state you hold before waiting, and give up waiting after a while (the fade or move length plus a few
   seconds) rather than forever.
@@ -137,7 +139,8 @@ write {field: 'playback', value: 'paused'}
 
 - **Then:** `state {audioLock: true}`, then `fadeOutMs` later (2.5 s now; admin-set, 0.5 to 10 s)
   `state {audioLock: false}` and `state {playback: 'paused'}`.
-- **Already paused:** accepted, nothing sent.
+- **Already paused:** accepted; `{audioLock: true}` and at once `{audioLock: false}`, to every client, and no
+  `playback` patch.
 - **Refused:** `flowActive`, `levelMatching`, `deviceBusy` (a fade under way, or key 2 or 3 still moving: the server
   lets nothing cut into a change of the deck, the user's rule of 2026-12-17), `adminLocked` (gate on, not admin),
   `protocolMismatch`. Anyone may write `playback`, but the gate is on for a whole service, so the key should have
