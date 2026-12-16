@@ -118,6 +118,8 @@ class LevelMatcher {
     if (holder === 'flow' || this.flowRunner.ownsDeck()) return { ok: false, reason: RejectReason.FLOW_ACTIVE };
     if (this.run) return { ok: false, reason: RejectReason.LEVEL_MATCHING };
     if (this.player.isPlaying()) return { ok: false, reason: RejectReason.DECK_PLAYING };
+    // Note(yoochan.kim): a paused deck sliding to 0 is busy as any move is; the measurement would take the device from under it.
+    if (this.lockCoordinator.getLockState().audio) return { ok: false, reason: RejectReason.DEVICE_BUSY };
     if (this.player.isMuted()) return { ok: false, reason: RejectReason.DECK_MUTED };
 
     const track = this.trackLibrary.get(id);

@@ -879,8 +879,9 @@ export const ATTRIBUTES = {
    */
   adminHold: { access: 'ro' },
   /**
-   * True while the audio device is mid-transition. Read-only, and it refuses everyone
-   * including admins: it guards the device, not permissions.
+   * True while the audio device is mid-transition: a fade in or out, a song or track
+   * being put on, or a volume move from its start until it lands. Read-only, and it
+   * refuses everyone including admins: it guards the device, not permissions.
    */
   audioLock: { access: 'ro' },
   /**
@@ -1116,14 +1117,15 @@ export const COMMANDS = {
    * is accepted; how it goes is in levelMatch, and it replaces whatever the last
    * measurement came to. Only for a person holding the gate with nothing playing:
    * refused with adminUnlocked when the gate is open, flowActive when the gate is a
-   * run's, deckPlaying while the deck plays, deckMuted while output is muted (it would
-   * measure silence), levelMatching while another measurement runs or is paused,
-   * unknownTrack, and invalidValue for a target outside -60 to 0, a span or a meter
-   * that is not one. While it runs or is paused the deck is the measurement's — song,
-   * playback, volume, mute, loop and selectTrack are refused with levelMatching — and
-   * what it holds on the desk cannot be switched from here (consoleHeld). Releasing
-   * the gate, a run taking it, or a hand moving what it holds at the desk ends it. A
-   * level change applies from the next time the track is chosen.
+   * run's, deckPlaying while the deck plays, deviceBusy while it is mid-transition (a
+   * paused deck's volume move), deckMuted while output is muted (it would measure
+   * silence), levelMatching while another measurement runs or is paused, unknownTrack,
+   * and invalidValue for a target outside -60 to 0, a span or a meter that is not one.
+   * While it runs or is paused the deck is the measurement's — song, playback, volume,
+   * mute, loop and selectTrack are refused with levelMatching — and what it holds on
+   * the desk cannot be switched from here (consoleHeld). Releasing the gate, a run
+   * taking it, or a hand moving what it holds at the desk ends it. A level change
+   * applies from the next time the track is chosen.
    */
   matchTrackLevel: { permission: 'admin' },
   /**
@@ -1198,11 +1200,14 @@ export const COMMANDS = {
    * the volume attribute follows it as it goes, and the level it ends at is kept like
    * any volume write. A paused deck is started at 0 and rises to the level (playback
    * told as it starts), so '47 over 1s' is one press whether the music is on or not; a
-   * move to 0 only sets a paused deck's level. A volume write meanwhile takes over and
-   * ends the move, as does a song change or anything taking the deck; a pause ends it
-   * where it is, the level reached kept, and fades out from there. Refused with
-   * flowActive or levelMatching while a run or a measurement has the deck, deviceBusy
-   * during a fade, and invalidValue for a move outside VolumeMove's ranges.
+   * move to 0 only sets a paused deck's level. The device is busy for the whole move,
+   * as for a fade: audioLock is true from its start until it lands, and meanwhile
+   * every write to the deck (playback, volume, mute, song), another move, selectTrack
+   * and matchTrackLevel are refused with deviceBusy; a move to the level already
+   * playing still holds it for its length. A run taking the deck stops it where it is,
+   * the level reached kept. Refused with flowActive or levelMatching while a run or a
+   * measurement has the deck, deviceBusy during a fade or another move, and
+   * invalidValue for a move outside VolumeMove's ranges.
    */
   moveVolume: { permission: 'admin' },
 } as const;
@@ -1341,8 +1346,9 @@ export interface State {
    */
   adminHold: Deadline;
   /**
-   * True while the audio device is mid-transition. Read-only, and it refuses everyone
-   * including admins: it guards the device, not permissions.
+   * True while the audio device is mid-transition: a fade in or out, a song or track
+   * being put on, or a volume move from its start until it lands. Read-only, and it
+   * refuses everyone including admins: it guards the device, not permissions.
    */
   audioLock: boolean;
   /**

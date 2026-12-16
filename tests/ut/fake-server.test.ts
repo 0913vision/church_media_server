@@ -41,6 +41,8 @@ class KeyClient {
   recording = false;
   ready: Record<string, unknown> | undefined;
   private waiters: { matches: () => boolean; resolve: () => void }[] = [];
+  /** The way the volume last went since audioLock last changed: a move's steps are one ↑ however its refusals fall among them. */
+  private way: string | undefined;
 
   constructor(url: string, readonly keys: { publicKey: string; privateKey: KeyObject }) {
     this.socket = io(url, { reconnection: true });
@@ -88,8 +90,10 @@ class KeyClient {
     } else if (kept.length === 1 && kept[0] === 'volume' && typeof this.state.volume === 'number') {
       const now = patch.volume as number;
       const way = now > this.state.volume ? 'volume ↑' : now < this.state.volume ? 'volume ↓' : 'volume =';
-      if (this.trace.at(-1) !== way) this.note(way);
+      if (this.way !== way) this.note(way);
+      this.way = way;
     } else {
+      if (kept.includes('audioLock')) this.way = undefined;
       for (const key of kept) {
         const value = patch[key];
         this.note(key === 'flow' ? `flow ${(value as { phase: string }).phase}` : `${key} ${String(value)}`);
@@ -165,18 +169,24 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
     await target.schedule(gateEntry(typeof key.state.clockOffsetSec === 'number' ? key.state.clockOffsetSec : 0));
     key.recording = true;
 
-    // 노래 47으로 1초간 켜기, from paused.
+    // 노래 47으로 1초간 켜기, from paused: busy from the start until it lands.
     key.invoke('moveVolume', { move: { to: 47, overMs: 400 } });
-    await key.until(() => key.state.volume === 47 && key.state.playback === 'playing');
+    await key.until(() => key.state.volume === 47 && key.state.playback === 'playing' && key.state.audioLock === false);
 
-    // 노래 80으로 3초간 켜기, then 노래 끄기 while it rises; a move pressed during the fade out is refused.
+    // 노래 80으로 3초간 켜기; 노래 끄기 and another move while it rises are refused, and it lands.
     key.invoke('moveVolume', { move: { to: 80, overMs: 3000 } });
     await key.until(() => (key.state.volume as number) > 50);
+    key.write('playback', 'paused');
+    await key.until(() => key.trace.includes('rejected playback deviceBusy'));
+    key.invoke('moveVolume', { move: { to: 47, overMs: 400 } });
+    await key.until(() => key.trace.includes('rejected moveVolume deviceBusy'));
+    await key.until(() => key.state.volume === 80 && key.state.audioLock === false);
+
+    // 노래 끄기 once it has landed; a move pressed during the fade out is refused.
     key.write('playback', 'paused');
     await key.until(() => key.state.audioLock === true);
     key.invoke('moveVolume', { move: { to: 80, overMs: 3000 } });
     await key.until(() => key.state.playback === 'paused');
-    assert.ok((key.state.volume as number) < 80, `the move stopped where it was: ${String(key.state.volume)}`);
 
     // 자동진행 시작: an unknown entry, nothing to stop, then the gate-only entry started and stopped.
     key.invoke('startScheduledFlow', { id: 'contract-none' });
@@ -206,8 +216,9 @@ const EXPECTED = [
   'ready', 'state (full)',
   '→ moveVolume', 'rejected moveVolume notAdmin',
   '→ proveDevice', 'isAdmin true',
-  '→ moveVolume', 'audioLock true', 'volume ↓', 'playback playing', 'audioLock false', 'volume ↑',
-  '→ moveVolume', 'volume ↑',
+  '→ moveVolume', 'audioLock true', 'volume ↓', 'playback playing', 'volume ↑', 'audioLock false',
+  '→ moveVolume', 'audioLock true', 'volume ↑',
+  '→ playback', 'rejected playback deviceBusy', '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false',
   '→ playback', 'audioLock true',
   '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false', 'playback paused',
   '→ startScheduledFlow', 'rejected startScheduledFlow unknownFlow',

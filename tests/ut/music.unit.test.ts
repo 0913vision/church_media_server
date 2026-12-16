@@ -120,7 +120,7 @@ function rig(runsOn = true, lengths = new Map([A, B, C].map((track) => [track.fi
   const runner = new m.FlowRunner(
     player, {} as unknown as TrackLibrary, locks, notifier, new m.Clock(0), new m.MixerConsole(desk, holds), [], TIMING,
   );
-  return { mpv, player, runner };
+  return { mpv, player, runner, locks };
 }
 
 const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -241,5 +241,22 @@ describe('A run\'s music', () => {
     await settle(350);
     assert.equal(playing.mpv.when('loadfile /audio/a.mp3'), undefined, 'the song still playing, so nothing cued over it');
     await playing.runner.stop();
+  });
+
+  // Note(yoochan.kim): a move holds the device to its end, up to a minute, and the run's tries for it give up after 3.6s.
+  test('a person\'s volume move holding the device is stopped where it is as the music comes due, and the music starts on time', async () => {
+    const { mpv, player, runner, locks } = rig();
+    const moving = locks.withAudioLock(true, () => player.moveVolume({ to: 0, overMs: 5000 }, () => {}));
+    const t0 = Date.now();
+    assert.deepEqual(runner.startPlan(music(t0, -500, 500)), { ok: true });
+    await settle(700);
+
+    assert.equal(await moving, true, 'the move ended and let the device go');
+    assert.equal(player.endMove(), false, 'nothing left moving');
+    const loadA = mpv.when('loadfile /audio/a.mp3');
+    near(loadA === undefined ? undefined : loadA - t0, 200, 'a loaded ahead');
+    const startA = mpv.when('pause=no', loadA);
+    near(startA === undefined ? undefined : startA - t0, 500, 'a started by an unpause on its boundary');
+    await runner.stop();
   });
 });

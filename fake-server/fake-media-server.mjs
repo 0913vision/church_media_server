@@ -177,10 +177,14 @@ export async function startFakeMediaServer(options = {}) {
   }
 
   function stopMove() {
-    clearInterval(moving);
+    if (!moving) return;
+    clearInterval(moving.timer);
+    const { ended } = moving;
     moving = undefined;
+    ended();
   }
 
+  /** Settles once the move is over, landed or stopped: as on the server, the device is busy that long. */
   function moveVolume({ to, overMs }) {
     stopMove();
     const from = state.volume;
@@ -191,8 +195,10 @@ export async function startFakeMediaServer(options = {}) {
       if (level !== state.volume) tell({ volume: level });
       if (done >= 1) stopMove();
     };
-    moving = setInterval(step, MOVE_STEP_MS);
-    step();
+    return new Promise((ended) => {
+      moving = { timer: setInterval(step, MOVE_STEP_MS), ended };
+      step();
+    });
   }
 
   // --- a calendar entry's run: the gate, the music's phases and the deck taken and given back, on the wall clock ---
@@ -345,17 +351,15 @@ export async function startFakeMediaServer(options = {}) {
       const move = asVolumeMove(args.move);
       if (!move) return 'invalidValue';
       if (run?.deckHeld) return 'flowActive';
-      if (state.audioLock) return 'deviceBusy';
-      if (state.playback !== 'playing' && move.to > 0) {
-        const ran = await withAudioLock(async () => {
-          stopMove();
+      // As on the server: busy from the start of the move until it lands, so the deck refuses everything meanwhile.
+      const ran = await withAudioLock(async () => {
+        if (state.playback !== 'playing' && move.to > 0) {
           tell({ volume: 0 });
           tell({ playback: 'playing' });
-        });
-        if (!ran) return 'deviceBusy';
-      }
-      moveVolume(move);
-      return null;
+        }
+        await moveVolume(move);
+      });
+      return ran ? null : 'deviceBusy';
     },
     async startScheduledFlow(args) {
       if (typeof args.id !== 'string') return 'invalidValue';

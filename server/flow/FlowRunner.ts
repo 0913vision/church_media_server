@@ -631,6 +631,8 @@ class FlowRunner {
   }
 
   private async withAudio(work: () => Promise<void>): Promise<boolean> {
+    // Note(yoochan.kim): a person's volume move holds the device to its end, up to a minute; the service does not wait for it.
+    if (this.player.endMove()) await new Promise((resolve) => setImmediate(resolve));
     for (let attempt = 0; attempt < AUDIO_LOCK_ATTEMPTS; attempt++) {
       // Note(yoochan.kim): A flow always runs with admin standing: it is the server's own work.
       if (await this.lockCoordinator.withAudioLock(true, work)) return true;

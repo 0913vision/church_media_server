@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { SocketTestHelper, ensureServer, stopServer, TEST_ADMIN_PASSWORD } from './test-helpers.ts';
+import { SocketTestHelper, ensureServer, stopServer, TEST_ADMIN_PASSWORD, SCRATCH_TRACK_ID } from './test-helpers.ts';
 import { MuteState, PlaybackState, RejectReason } from '../../server/protocol.ts';
 
 before(() => ensureServer());
@@ -139,6 +139,57 @@ describe('The deck\'s settings and moving the volume, over the wire', () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       person.disconnect();
       viewer.disconnect();
+    }
+  });
+
+  // Note(yoochan.kim): play pressed while a paused deck slid to 0 once ran its fade in against the move's steps.
+  test('a move holds the device until it lands, as a fade does: everything asked of the deck meanwhile is refused as busy', async () => {
+    const person = await admin('busy-admin');
+    const before = await person.read();
+    try {
+      assert.notEqual(before.playback, PlaybackState.PLAYING, 'the deck must be paused for this test');
+      if (before.mute !== MuteState.MUTED) {
+        const muted = person.waitForState((patch) => patch.mute === MuteState.MUTED);
+        person.write('mute', MuteState.MUTED);
+        await muted;
+      }
+      if (before.volume === 0) {
+        const raised = person.waitForState((patch) => patch.volume === 10);
+        person.write('volume', 10);
+        await raised;
+      }
+      const gated = person.waitForState((patch) => patch.adminLock === true);
+      person.write('adminLock', true);
+      await gated;
+
+      const busy = person.waitForState((patch) => patch.audioLock === true);
+      person.invoke('moveVolume', { move: { to: 0, overMs: 1500 } });
+      await busy;
+      const free = person.waitForState((patch) => patch.audioLock === false, 4000);
+      person.write('playback', PlaybackState.PLAYING);
+      assert.equal(await person.waitForRejected('playback'), RejectReason.DEVICE_BUSY);
+      person.write('volume', 30);
+      assert.equal(await person.waitForRejected('volume'), RejectReason.DEVICE_BUSY);
+      person.write('mute', MuteState.UNMUTED);
+      assert.equal(await person.waitForRejected('mute'), RejectReason.DEVICE_BUSY);
+      person.invoke('moveVolume', { move: { to: 30, overMs: 100 } });
+      assert.equal(await person.waitForRejected('moveVolume'), RejectReason.DEVICE_BUSY);
+      person.invoke('matchTrackLevel', { track: SCRATCH_TRACK_ID, meter: { kind: 'output' }, targetDb: -30, span: { kind: 'whole' } });
+      assert.equal(await person.waitForRejected('matchTrackLevel'), RejectReason.DEVICE_BUSY);
+
+      await free;
+      const after = await person.read();
+      assert.equal(after.volume, 0, 'the move landed, nothing having cut in');
+      assert.equal(after.playback, PlaybackState.PAUSED);
+      assert.equal(after.mute, MuteState.MUTED);
+    } finally {
+      const opened = person.waitForState((patch) => patch.adminLock === false, 3000);
+      person.write('adminLock', false);
+      await opened.catch(() => {});
+      person.write('volume', before.volume);
+      person.write('mute', before.mute ?? MuteState.UNMUTED);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      person.disconnect();
     }
   });
 });

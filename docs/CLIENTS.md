@@ -100,9 +100,10 @@ Server to client:
 | `ping` | `{at: 'YYYY-MM-DDTHH:MM:SS.sss', offsetSec: number}` every 30 s: church time now |
 
 - **There is no acknowledgement and no request id.** Success shows only as the state changing; failure as
-  `rejected` naming the target. Some accepted requests change nothing and so send nothing: pausing what is paused,
-  moving to the level already playing. Compare against the state you hold before waiting, and give up waiting after
-  a while (the fade length plus a few seconds) rather than forever.
+  `rejected` naming the target. Pausing what is paused is accepted and sends nothing. A volume move always sends
+  `{audioLock: true}` as it starts and `{audioLock: false}` as it lands, even to the level already playing. Compare
+  against the state you hold before waiting, and give up waiting after a while (the fade or move length plus a few
+  seconds) rather than forever.
 - **Times** are church time, in that one shape with no zone. Take "now" from `ping.at`, not the PC's clock.
 - **Unknown tags** (a `flow.phase` you do not know, a reason you do not know) are faults: show "unknown, update",
   never a blank or the nearest familiar case.
@@ -118,7 +119,7 @@ Refusal reasons a key can meet (all of them: `RejectReason` in `PROTOCOL.md`):
 | `adminLocked` | The admin gate is on and this connection is not admin |
 | `flowActive` | A run has the deck (`flow.phase` `playing`, or `holding` with `deckHeld: true`), or one is already in flight |
 | `levelMatching` | A level measurement has the deck (an admin's tool; rare) |
-| `deviceBusy` | A fade is under way (`audioLock: true`); press again when it ends |
+| `deviceBusy` | The deck is changing (`audioLock: true`): a fade, or a volume move until it lands; press again when it ends |
 | `invalidValue` | A value or argument out of its range or shape |
 | `unknownTarget` | No such attribute or command on this server |
 | `unknownFlow` | No calendar entry with that id |
@@ -135,13 +136,12 @@ write {field: 'playback', value: 'paused'}
 ```
 
 - **Then:** `state {audioLock: true}`, then `fadeOutMs` later (2.5 s now; admin-set, 0.5 to 10 s)
-  `state {audioLock: false}` and `state {playback: 'paused'}`. A volume move running meanwhile stops where it is and
-  that level is kept (since c2ca675; until that is on the Pi, a move left running pushes the level back up under the
-  fade until the move ends).
+  `state {audioLock: false}` and `state {playback: 'paused'}`.
 - **Already paused:** accepted, nothing sent.
-- **Refused:** `flowActive`, `levelMatching`, `deviceBusy` (another fade under way), `adminLocked` (gate on, not
-  admin), `protocolMismatch`. Anyone may write `playback`, but the gate is on for a whole service, so the key should
-  have admin.
+- **Refused:** `flowActive`, `levelMatching`, `deviceBusy` (a fade under way, or key 2 or 3 still moving: the server
+  lets nothing cut into a change of the deck, the user's rule of 2026-12-17), `adminLocked` (gate on, not admin),
+  `protocolMismatch`. Anyone may write `playback`, but the gate is on for a whole service, so the key should have
+  admin.
 
 ### Keys 2 and 3: 노래 47으로 1초간 켜기, 노래 80으로 3초간 켜기
 
@@ -150,17 +150,19 @@ invoke {command: 'moveVolume', args: {move: {to: 47, overMs: 1000}}}
 invoke {command: 'moveVolume', args: {move: {to: 80, overMs: 3000}}}
 ```
 
-- **Paused:** `state {audioLock: true}`, `{volume: 0}`, `{playback: 'playing'}`, `{audioLock: false}`, then
-  `{volume: n}` for each whole level on the way, about every 50 ms, the last one `{volume: 47}`. The song plays on
+- **Paused:** `state {audioLock: true}`, `{volume: 0}`, `{playback: 'playing'}`, then `{volume: n}` for each whole
+  level on the way, about every 50 ms, the last one `{volume: 47}`, then `{audioLock: false}`. The song plays on
   from where it was paused (from its beginning after a song change, or after three hours paused).
-- **Playing:** only the `{volume: n}` steps, from where it is. **Already at that level:** nothing.
+- **Playing:** `{audioLock: true}`, the `{volume: n}` steps from where it is, `{audioLock: false}`. **Already at that
+  level:** `{audioLock: true}`, and `overMs` later `{audioLock: false}`, with no volume.
+- **While it moves** the deck is busy, as during a fade: key 1, key 2 or 3 again, and any write to `playback`,
+  `volume`, `mute` or `song` from anyone are refused with `deviceBusy` until `{audioLock: false}`. Only a run taking
+  the deck stops it part-way, the level reached kept.
 - **Muted** (`mute: 'muted'`): the same, and nothing is heard; `mute` is not changed. Whether a key also unmutes is
-  the user's call (a separate `write {field: 'mute', value: 'unmuted'}`); the user has not said.
-- **Stopped part-way** by a volume write, a pause (key 1), a song change or a run taking the deck: the level reached
-  is kept. Another move replaces the one running.
+  the user's call (a separate `write {field: 'mute', value: 'unmuted'}`, before the move); the user has not said.
 - **Refused:** `notAdmin`, `invalidValue` (`to` a whole number 0 to 100, `overMs` a whole number 0 to 60000),
-  `flowActive`, `levelMatching`, `deviceBusy` (during a fade, e.g. within 2.5 s of key 1), `protocolMismatch`.
-  Not `adminLocked`: admins pass the gate.
+  `flowActive`, `levelMatching`, `deviceBusy` (a fade or another move under way, e.g. within 2.5 s of key 1),
+  `protocolMismatch`. Not `adminLocked`: admins pass the gate.
 
 ### Key 4: 자동진행 시작
 
@@ -193,7 +195,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 | `playback` | `'playing'` or `'paused'` |
 | `volume` | The level sounding now, 0 to 100 on the X32 fader's shape (100 = 0 dB, 70 = −9, 50 = −20). During a run, the run's level |
 | `mute` | `'muted'` or `'unmuted'` |
-| `audioLock` | A fade under way: keys 1 to 3 would be `deviceBusy` |
+| `audioLock` | A fade or a move under way: keys 1 to 3 would be `deviceBusy`. After key 2 or 3, its `false` is the move landing |
 | `flow.phase` | 자동진행: `'idle'` is off; `'waiting'`, `'holding'`, `'playing'` are on, `flow.id` saying which entry. `playing`, or `holding` with `deckHeld`, means keys 1 to 3 are refused |
 | `schedule` | Entry names and ids for key 4 |
 | `adminLock` | The gate: on for a run's window, or an admin's own hold |
@@ -237,6 +239,9 @@ songs, the X32 and the rest are not modelled and are not listed in its `ready`.
 1. **Which entry key 4 starts** is the client's to work out (§5). If the user wants one press to mean "today's
    service", the server can take a command for it; it is not built, since nobody has asked.
 2. **Keys 2 and 3 on a muted deck** play without sound. Whether they unmute is the user's to say.
-3. **No acknowledgement.** A key that wants to show "done" compares the state it expected; see §4.
-4. **Key 1 during a rising move** pushed the level back up under the fade. Fixed in c2ca675; it reaches the Pi only
-   with the user's word.
+3. **No acknowledgement.** A key that wants to show "done" compares the state it expected; see §4. For keys 2 and 3,
+   `{audioLock: false}` after the press is the move's end.
+4. **Changed 2026-12-17 (the user):** a volume move holds the deck until it lands, as a fade does. Before, key 1
+   during a rising move stopped the move and faded out; now it is refused with `deviceBusy` until the move has
+   landed. A move to the level already playing now sends `audioLock` true and false. On the Pi only with the user's
+   word.

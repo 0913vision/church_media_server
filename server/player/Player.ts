@@ -20,8 +20,8 @@ class Player {
   private loop = true;
   /** When the panel's song last stopped sounding; null while it plays, or before it ever has. */
   private silentSince: number | null = null;
-  /** A volume move under way, stepping until it lands or something else moves the deck. */
-  private moving: NodeJS.Timeout | undefined;
+  /** A volume move under way, stepping until it lands or something else moves the deck; `ended` settles its promise. */
+  private moving: { timer: NodeJS.Timeout; ended: () => void } | undefined;
 
   /** songVolumeOf is asked each time rather than held, so a level someone adjusts applies at the next selection. */
   constructor(
@@ -90,9 +90,10 @@ class Player {
    * Slides the volume to a level over a stretch of time, evenly along the 0-100 scale, which is the fader's shape.
    *
    * Note(yoochan.kim): a hand on a fader, kept as a preset (the user's list, 2026-12). `told` hears each whole level it
-   * passes; a volume write, a song change or the deck being taken stops it where it is.
+   * passes; a volume write, a song change or the deck being taken stops it where it is. Settles once it is over, landed
+   * or stopped, which is how long the device is busy with it.
    */
-  moveVolume(move: { to: number; overMs: number }, told: (volume: number) => void): void {
+  moveVolume(move: { to: number; overMs: number }, told: (volume: number) => void): Promise<void> {
     this.stopMove();
     const from = this.liveVolume;
     const started = this.timing.now();
@@ -107,21 +108,27 @@ class Player {
       this.persist(this.snapshot());
       log.info('player', null, 'Volume moved', { volume: this.liveVolume });
     };
-    this.moving = setInterval(step, VOLUME_MOVES.STEP_MS);
-    step();
+    return new Promise((ended) => {
+      this.moving = { timer: setInterval(step, VOLUME_MOVES.STEP_MS), ended };
+      step();
+    });
   }
 
   private stopMove(): void {
-    if (this.moving) clearInterval(this.moving);
+    if (!this.moving) return;
+    clearInterval(this.moving.timer);
+    const { ended } = this.moving;
     this.moving = undefined;
+    ended();
   }
 
-  /** Stopped where it is and kept there, as a volume write would be. */
-  private endMove(): void {
-    if (!this.moving) return;
+  /** Stopped where it is and kept there, as a volume write would be; false when nothing was moving. */
+  endMove(): boolean {
+    if (!this.moving) return false;
     this.stopMove();
     this.persist(this.snapshot());
     log.info('player', null, 'Volume move stopped', { volume: this.liveVolume });
+    return true;
   }
 
   fadeInMs(): number {

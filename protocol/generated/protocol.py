@@ -814,7 +814,7 @@ class State(TypedDict):
     song: str  # Id of the selected song, one of the ids listed in ready.songs. Writing it switches to that song at its beginning, paused, at the song's own level: no song keeps its place across a change. Refused with deckPlaying while the deck is playing, so a tap never switches the music under the room — pause first; writing the song already on the deck changes nothing and is not refused. It is an id rather than a fixed set because which songs exist, and what they are called, is the server's to say. Refused with flowActive while a flow holds the deck (its status playing, or holding with deckHeld): the run was handed the deck and puts it back itself. A flow that only holds the gate is keeping the panel out, not using the deck, so this stays writable then. Refused with levelMatching while a level measurement has the deck.
     adminLock: bool  # Global gate on non-admin writes. Any admin may release it, it survives disconnects, and it is cleared by a restart. A gate a person engaged also lapses by itself — see adminHold. A run engages the same gate, and a run starting over a person's hold takes it: a scheduled service outranks an ad-hoc lock, and the hold stops counting from that moment rather than expiring later under music that is playing. A run ending while a person has a track only an admin can put on the deck does not release it: it stays, as that person's hold. Releasing it, or a run taking it, ends a level measurement, which puts the deck and the desk back on its way out.
     adminHold: Deadline  # When a gate a person engaged lapses by itself. It waits for music that has an end — a track that will finish, or one told when to stop — because releasing under a song that is still sounding opens the panel mid-music. Never more than an hour ahead: a panel locked and forgotten is a panel nobody in the building can use, and the person who locked it has usually gone home. Repeating music nobody gave an end to is not cut either: at the lapse its repeat is turned off, it plays out the pass it is in, and the gate opens once it has ended. Lapsing does what releasing does — the user's song comes back with it. A gate a run left as a person's hold counts its hour from the run's end. extendAdminHold pushes it out while somebody is still there. Reads none when the gate is open, and while a flow holds it: a run names its own window and ends on its own.
-    audioLock: bool  # True while the audio device is mid-transition. Read-only, and it refuses everyone including admins: it guards the device, not permissions.
+    audioLock: bool  # True while the audio device is mid-transition: a fade in or out, a song or track being put on, or a volume move from its start until it lands. Read-only, and it refuses everyone including admins: it guards the device, not permissions.
     isAdmin: bool  # Whether this connection holds admin rights. Per-connection, so it is only ever sent to the client it describes.
     flow: FlowStatus  # What the server's one flow slot is doing. Always readable: an idle slot says so rather than reading as nothing. Read-only — startFlow and stopFlow change it.
     schedule: list[ScheduleEntry]  # The weekly calendar this server keeps: every flow that may be run, in the order they were written. State rather than a one-shot list, because it is edited while clients are connected. Read-only — saveFlow and deleteFlow move it. It lives here because it is persistent, and because whether a track may be deleted depends on whether a flow still names it, which only whoever holds both can answer.
@@ -842,7 +842,7 @@ class StatePatch(TypedDict, total=False):
     song: str  # Id of the selected song, one of the ids listed in ready.songs. Writing it switches to that song at its beginning, paused, at the song's own level: no song keeps its place across a change. Refused with deckPlaying while the deck is playing, so a tap never switches the music under the room — pause first; writing the song already on the deck changes nothing and is not refused. It is an id rather than a fixed set because which songs exist, and what they are called, is the server's to say. Refused with flowActive while a flow holds the deck (its status playing, or holding with deckHeld): the run was handed the deck and puts it back itself. A flow that only holds the gate is keeping the panel out, not using the deck, so this stays writable then. Refused with levelMatching while a level measurement has the deck.
     adminLock: bool  # Global gate on non-admin writes. Any admin may release it, it survives disconnects, and it is cleared by a restart. A gate a person engaged also lapses by itself — see adminHold. A run engages the same gate, and a run starting over a person's hold takes it: a scheduled service outranks an ad-hoc lock, and the hold stops counting from that moment rather than expiring later under music that is playing. A run ending while a person has a track only an admin can put on the deck does not release it: it stays, as that person's hold. Releasing it, or a run taking it, ends a level measurement, which puts the deck and the desk back on its way out.
     adminHold: Deadline  # When a gate a person engaged lapses by itself. It waits for music that has an end — a track that will finish, or one told when to stop — because releasing under a song that is still sounding opens the panel mid-music. Never more than an hour ahead: a panel locked and forgotten is a panel nobody in the building can use, and the person who locked it has usually gone home. Repeating music nobody gave an end to is not cut either: at the lapse its repeat is turned off, it plays out the pass it is in, and the gate opens once it has ended. Lapsing does what releasing does — the user's song comes back with it. A gate a run left as a person's hold counts its hour from the run's end. extendAdminHold pushes it out while somebody is still there. Reads none when the gate is open, and while a flow holds it: a run names its own window and ends on its own.
-    audioLock: bool  # True while the audio device is mid-transition. Read-only, and it refuses everyone including admins: it guards the device, not permissions.
+    audioLock: bool  # True while the audio device is mid-transition: a fade in or out, a song or track being put on, or a volume move from its start until it lands. Read-only, and it refuses everyone including admins: it guards the device, not permissions.
     isAdmin: bool  # Whether this connection holds admin rights. Per-connection, so it is only ever sent to the client it describes.
     flow: FlowStatus  # What the server's one flow slot is doing. Always readable: an idle slot says so rather than reading as nothing. Read-only — startFlow and stopFlow change it.
     schedule: list[ScheduleEntry]  # The weekly calendar this server keeps: every flow that may be run, in the order they were written. State rather than a one-shot list, because it is edited while clients are connected. Read-only — saveFlow and deleteFlow move it. It lives here because it is persistent, and because whether a track may be deleted depends on whether a flow still names it, which only whoever holds both can answer.
@@ -1087,6 +1087,7 @@ class MatchTrackLevelArgs(TypedDict):
     whatever the last measurement came to. Only for a person holding the gate
     with nothing playing: refused with adminUnlocked when the gate is open,
     flowActive when the gate is a run's, deckPlaying while the deck plays,
+    deviceBusy while it is mid-transition (a paused deck's volume move),
     deckMuted while output is muted (it would measure silence), levelMatching
     while another measurement runs or is paused, unknownTrack, and
     invalidValue for a target outside -60 to 0, a span or a meter that is not
@@ -1211,11 +1212,15 @@ class MoveVolumeArgs(TypedDict):
     at is kept like any volume write. A paused deck is started at 0 and rises
     to the level (playback told as it starts), so '47 over 1s' is one press
     whether the music is on or not; a move to 0 only sets a paused deck's
-    level. A volume write meanwhile takes over and ends the move, as does a
-    song change or anything taking the deck; a pause ends it where it is, the
-    level reached kept, and fades out from there. Refused with flowActive or
+    level. The device is busy for the whole move, as for a fade: audioLock is
+    true from its start until it lands, and meanwhile every write to the deck
+    (playback, volume, mute, song), another move, selectTrack and
+    matchTrackLevel are refused with deviceBusy; a move to the level already
+    playing still holds it for its length. A run taking the deck stops it
+    where it is, the level reached kept. Refused with flowActive or
     levelMatching while a run or a measurement has the deck, deviceBusy during
-    a fade, and invalidValue for a move outside VolumeMove's ranges.
+    a fade or another move, and invalidValue for a move outside VolumeMove's
+    ranges.
     """
     move: VolumeMove
 
