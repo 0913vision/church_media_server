@@ -1,0 +1,242 @@
+# Writing a client for the media server
+
+For a program that is not one of our apps: the LoveLight team's Stream Deck keys and the LoveLight Presenter
+control window. Everything here is protocol v3. The full reference is `protocol/protocol.json` (generated into
+`protocol/generated/PROTOCOL.md` and TypeScript/Python bindings, `protocol/generated/protocol.ts`); this page says
+what a client has to do, and where the reference is silent on something a key depends on.
+
+## 1. Connecting
+
+- **Where:** `http://192.168.0.4:3000` (the Pi, on the church network).
+- **What:** Socket.IO v4 (`socket.io-client` 4.x in Node). Default path `/socket.io/`: do not set `path`
+  (`/api/socket` is refused). The default transports (long-polling, then upgrading to WebSocket) work, as does
+  `transports: ['websocket']`. No auth on the connection itself: a device proves itself inside the protocol (§3).
+- Leave `reconnection` on (the default). The server restarts in about 3 s (`pm2 restart`), and Wi-Fi drops happen.
+
+```js
+import { io } from 'socket.io-client';
+const socket = io('http://192.168.0.4:3000');
+socket.on('connect', () => socket.emit('hello', { client: '스트림덱', protocolVersion: 3, deviceKey: PUBLIC_KEY }));
+```
+
+## 2. The handshake, on every connection
+
+1. On **every** `connect`, reconnects included, send `hello {client, protocolVersion: 3, deviceKey}`.
+   `client` is the name the admin web's 기기 tab shows, so make it say what it is (`스트림덱`, `LLP 조작 창`).
+2. The server answers `ready`, then a **full** `state` (every attribute, `isAdmin: false`):
+   ```
+   ready {protocolVersion: 3, accepted: true, attributes: string[], commands: string[],
+          songs: [{id, title}], contact: {name, phone}, challenge: base64 of 32 bytes}
+   ```
+   `accepted: false` means another protocol version: show "update needed"; every write and invoke is then refused
+   with `protocolMismatch`. `attributes` and `commands` are what this server implements; hide anything absent.
+3. Prove the device key (§3). Admin arrives as `state {isAdmin: true}`, sent to this connection only.
+
+Rules that follow from it:
+
+- A `write` or `invoke` before `hello` is refused with `protocolMismatch`. `read` works at any time.
+- `state` patches go to every connection, so one may arrive before your full state. Build your picture from the
+  full state that follows `ready`; anything earlier is in it.
+- A reconnect is a new connection: nothing is replayed. Say hello again, prove again, and replace everything you
+  held with the new full state. `isAdmin` is false until the new proof.
+
+## 3. Admin by device key
+
+Keys 2, 3 and 4 need admin, and key 1 needs it whenever the admin gate (`adminLock`) is on, which it is for the whole
+of a service's run. A program gets admin by a key the user grants once, never by the password: the password would
+have to be stored, and it crosses the Wi-Fi in the clear.
+
+**Once, on first run:** make an EC P-256 key pair and keep the private half in a file only this program reads, outside
+its install folder so an update keeps it. Never print it, log it, send it or commit it. The public key and the device
+id are not secrets.
+
+```js
+import { generateKeyPairSync, createPrivateKey, createPublicKey, createHash, sign } from 'node:crypto';
+const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const pem = privateKey.export({ format: 'pem', type: 'pkcs8' });          // write to its file, mode 0600
+// every start:
+const key = createPrivateKey(pem);
+const PUBLIC_KEY = createPublicKey(key).export({ format: 'der', type: 'spki' }).toString('base64');
+const DEVICE_ID = 'key:' + createHash('sha256').update(Buffer.from(PUBLIC_KEY, 'base64')).digest('hex').slice(0, 16);
+```
+
+**Every connection:** send `PUBLIC_KEY` as `hello.deviceKey`, and within 10 s of `ready` sign its challenge:
+
+```js
+socket.on('ready', (ready) => {
+  const signature = sign('sha256', Buffer.from(ready.challenge, 'base64'), { key, dsaEncoding: 'der' }).toString('base64');
+  socket.emit('invoke', { command: 'proveDevice', args: { signature } });
+});
+```
+
+- Proved and granted: `state {isAdmin: true}`. Proved and not granted: nothing comes back; the device is listed in
+  the 기기 tab as `DEVICE_ID` with its name. A bad signature: `rejected {target: 'proveDevice', reason:
+  'invalidValue'}`, and it is listed by its name, which can never be granted.
+- **Granting** is the user's, in the admin web's 기기 tab: the row with this name and `DEVICE_ID`, the 관리자 box.
+  `isAdmin: true` arrives at once on the open connection, and on every later one after its proof; it survives server
+  restarts. Unticking sends `isAdmin: false` at once. Show `DEVICE_ID` somewhere (a settings page) so the user can
+  find the row.
+- One key per program: the Stream Deck plugin and the LLP window are two rows, granted and taken back apart.
+- A new key (a lost file, a new PC) is a new device: grant it, and take the old row off with 삭제.
+
+## 4. Messages
+
+Client to server, each one object:
+
+| Event | Payload |
+|---|---|
+| `hello` | `{client: string, protocolVersion: 3, deviceKey?: string}` |
+| `read` | `{}`: the full state comes back as `state`, to you only |
+| `write` | `{field: string, value: any}`: one attribute |
+| `invoke` | `{command: string, args: object}`: one command |
+
+Server to client:
+
+| Event | Payload |
+|---|---|
+| `ready` | §2, once per `hello` |
+| `state` | `{[attribute]: value, ...}`: only what changed; merge it. Absent means unchanged, never "no value" |
+| `rejected` | `{target: string, reason: string}`: `target` is the attribute or command refused; to the sender only |
+| `ping` | `{at: 'YYYY-MM-DDTHH:MM:SS.sss', offsetSec: number}` every 30 s: church time now |
+
+- **There is no acknowledgement and no request id.** Success shows only as the state changing; failure as
+  `rejected` naming the target. Some accepted requests change nothing and so send nothing: pausing what is paused,
+  moving to the level already playing. Compare against the state you hold before waiting, and give up waiting after
+  a while (the fade length plus a few seconds) rather than forever.
+- **Times** are church time, in that one shape with no zone. Take "now" from `ping.at`, not the PC's clock.
+- **Unknown tags** (a `flow.phase` you do not know, a reason you do not know) are faults: show "unknown, update",
+  never a blank or the nearest familiar case.
+- **Staleness:** Socket.IO notices a dead link within about 45 s (`disconnect`). Treat no `ping` for 65 s the same:
+  draw the keys as not connected, and `read` once pings return.
+
+Refusal reasons a key can meet (all of them: `RejectReason` in `PROTOCOL.md`):
+
+| Reason | Meaning |
+|---|---|
+| `protocolMismatch` | No `hello` on this connection yet, or `ready.accepted` was false |
+| `notAdmin` | The write or command is an admin's; this connection is not (not proved, or not granted) |
+| `adminLocked` | The admin gate is on and this connection is not admin |
+| `flowActive` | A run has the deck (`flow.phase` `playing`, or `holding` with `deckHeld: true`), or one is already in flight |
+| `levelMatching` | A level measurement has the deck (an admin's tool; rare) |
+| `deviceBusy` | A fade is under way (`audioLock: true`); press again when it ends |
+| `invalidValue` | A value or argument out of its range or shape |
+| `unknownTarget` | No such attribute or command on this server |
+| `unknownFlow` | No calendar entry with that id |
+| `windowPassed` | That entry does not run today, or today's window has closed |
+| `noFlow` | Nothing to stop |
+| `countdownUnderway` | Started inside the entry's countdown block (10 s before its first notice to zero) |
+
+## 5. The four keys
+
+### Key 1: 노래 끄기
+
+```
+write {field: 'playback', value: 'paused'}
+```
+
+- **Then:** `state {audioLock: true}`, then `fadeOutMs` later (2.5 s now; admin-set, 0.5 to 10 s)
+  `state {audioLock: false}` and `state {playback: 'paused'}`. A volume move running meanwhile stops where it is and
+  that level is kept (since c2ca675; until that is on the Pi, a move left running pushes the level back up under the
+  fade until the move ends).
+- **Already paused:** accepted, nothing sent.
+- **Refused:** `flowActive`, `levelMatching`, `deviceBusy` (another fade under way), `adminLocked` (gate on, not
+  admin), `protocolMismatch`. Anyone may write `playback`, but the gate is on for a whole service, so the key should
+  have admin.
+
+### Keys 2 and 3: 노래 47으로 1초간 켜기, 노래 80으로 3초간 켜기
+
+```
+invoke {command: 'moveVolume', args: {move: {to: 47, overMs: 1000}}}
+invoke {command: 'moveVolume', args: {move: {to: 80, overMs: 3000}}}
+```
+
+- **Paused:** `state {audioLock: true}`, `{volume: 0}`, `{playback: 'playing'}`, `{audioLock: false}`, then
+  `{volume: n}` for each whole level on the way, about every 50 ms, the last one `{volume: 47}`. The song plays on
+  from where it was paused (from its beginning after a song change, or after three hours paused).
+- **Playing:** only the `{volume: n}` steps, from where it is. **Already at that level:** nothing.
+- **Muted** (`mute: 'muted'`): the same, and nothing is heard; `mute` is not changed. Whether a key also unmutes is
+  the user's call (a separate `write {field: 'mute', value: 'unmuted'}`); the user has not said.
+- **Stopped part-way** by a volume write, a pause (key 1), a song change or a run taking the deck: the level reached
+  is kept. Another move replaces the one running.
+- **Refused:** `notAdmin`, `invalidValue` (`to` a whole number 0 to 100, `overMs` a whole number 0 to 60000),
+  `flowActive`, `levelMatching`, `deviceBusy` (during a fade, e.g. within 2.5 s of key 1), `protocolMismatch`.
+  Not `adminLocked`: admins pass the gate.
+
+### Key 4: 자동진행 시작
+
+```
+invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
+```
+
+- **Which id:** the calendar is the `schedule` attribute, `ScheduleEntry[]`:
+  `{id, name, weekdays: ['mon'..'sun'], autoStart, lock: {at: 'HH:MM[:SS]', until: {kind: 'music'} | {kind: 'clock', at}}, parts}`.
+  There is no "today's service" command (see §7). The key has to name an entry: a setting picked from `schedule` by
+  `name`, or worked out as the one entry whose `weekdays` include today (by `ping.at`) and whose window has not
+  closed; with two, it has to ask.
+- **Then:** at once `state {flow: {phase: 'waiting', id, name, startsAt}}`. At `lock.at` (at once, if pressed after
+  it): `{adminLock: true}` and `{flow: {phase: 'holding', id, name, unlockAt, deckHeld: false}}`. With music:
+  `{flow: {phase: 'playing', id, name, track: {title, index, total}, endsAt}}` while it sounds, with `playback` and
+  `volume` following the run's tracks, and `holding` with `deckHeld: true` in the quiet between a run's sounds. At its
+  end: `{adminLock: false}` and `{flow: {phase: 'idle'}}`; the deck goes back to the song and level it had.
+- **Refused:** `notAdmin`, `invalidValue` (no id), `unknownFlow`, `windowPassed` (not one of its weekdays today, or
+  today's window has closed), `flowActive` (any run already in flight, an auto-started one included),
+  `countdownUnderway`. A saved entry is checked when it is saved, so `unknownTrack`, `musicOutsideLock`,
+  `noticeMissing` and the countdown reasons mean the library or the calendar changed under it.
+- Stopping a run is `invoke {command: 'stopFlow', args: {}}` (admin; `noFlow` when none). Not one of the four keys.
+
+### What a key needs to draw itself
+
+| Attribute | Use |
+|---|---|
+| connected, `ready.accepted`, last `ping` | Whether the server is there at all |
+| `isAdmin` | Keys 2 to 4 need it; key 1 needs it while `adminLock` is true |
+| `playback` | `'playing'` or `'paused'` |
+| `volume` | The level sounding now, 0 to 100 on the X32 fader's shape (100 = 0 dB, 70 = −9, 50 = −20). During a run, the run's level |
+| `mute` | `'muted'` or `'unmuted'` |
+| `audioLock` | A fade under way: keys 1 to 3 would be `deviceBusy` |
+| `flow.phase` | 자동진행: `'idle'` is off; `'waiting'`, `'holding'`, `'playing'` are on, `flow.id` saying which entry. `playing`, or `holding` with `deckHeld`, means keys 1 to 3 are refused |
+| `schedule` | Entry names and ids for key 4 |
+| `adminLock` | The gate: on for a run's window, or an admin's own hold |
+
+## 6. The fake server
+
+`fake-server/fake-media-server.mjs`: one file, Node 18 or later, needs only `socket.io`. It speaks the same events and
+payloads, verifies device keys for real, and answers the four keys with the server's refusals in the server's order.
+`fake-server/fake-media-server.d.mts` has its types. `tests/ut/fake-server.test.ts` runs one script (handshake, proof,
+the four keys, their refusals) against the real server and the fake and requires the same answers in the same order,
+so the fake cannot drift from the server unnoticed.
+
+```js
+import { startFakeMediaServer, deviceIdOf, clockOf } from './fake-media-server.mjs';
+const fake = await startFakeMediaServer({ fadeOutMs: 300, schedule: [entry] });  // port 0: a free one
+const socket = io(fake.url);
+fake.grant(deviceIdOf(PUBLIC_KEY));   // as the 기기 tab's box; also works before the device first proves
+fake.refuse('moveVolume', 'flowActive', 1);  // the next one refused with that reason, whatever the state
+fake.silent();        // answers nothing, sends no ping or patch, keeps the connection; fake.silent(false) to resume
+fake.drop();          // closes every connection as a Wi-Fi drop does; socket.io-client reconnects by itself
+fake.restart();       // as the server restarting: paused, gate open, no run, connections closed
+fake.set({ flow: { phase: 'idle' } });  // change attributes as the server would on its own, telling everyone
+fake.state(); fake.devices(); fake.received;  // what it holds, who connected, everything clients sent
+await fake.close();
+```
+
+Options: `port`, `host` (`'0.0.0.0'` to reach it from another machine), `songs`, `tracks` (what an entry's music may
+name, with lengths), `schedule`, `state` (attributes to start from), `fadeInMs`/`fadeOutMs` (2000/2500 as on the
+server), `pingIntervalMs` (30000), `admins` (device ids granted from the start).
+
+By hand, for trying a real Stream Deck against it: `node fake-server/fake-media-server.mjs 3999`, then type `help`.
+It starts with one gate-only entry, `demo`, runnable all day.
+
+It models `playback`, `volume`, `mute`, `adminLock`, `audioLock`, `isAdmin`, `flow` and `schedule`, and the commands
+`proveDevice`, `moveVolume`, `startScheduledFlow` and `stopFlow`. A run's gate, its music phases and the deck taken and
+given back follow the entry's times on the machine's clock; the fade a run makes taking the deck, a countdown,
+songs, the X32 and the rest are not modelled and are not listed in its `ready`.
+
+## 7. Gaps and open questions
+
+1. **Which entry key 4 starts** is the client's to work out (§5). If the user wants one press to mean "today's
+   service", the server can take a command for it; it is not built, since nobody has asked.
+2. **Keys 2 and 3 on a muted deck** play without sound. Whether they unmute is the user's to say.
+3. **No acknowledgement.** A key that wants to show "done" compares the state it expected; see §4.
+4. **Key 1 during a rising move** pushed the level back up under the fade. Fixed in c2ca675; it reaches the Pi only
+   with the user's word.
