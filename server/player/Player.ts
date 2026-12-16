@@ -140,7 +140,8 @@ class Player {
       throw error;
     }
     this.state.state = PlaybackState.PLAYING;
-    this.silentSince = null;
+    // Note(yoochan.kim): a track sounding is not the song; on 2026-12-16 a run in between left 통성기도, paused ten hours, playing on from 51 min.
+    if (!this.trackMode) this.silentSince = null;
   }
 
   /** Note(yoochan.kim): a song left paused for hours starts again from its beginning (the user's list, 2026-12). */

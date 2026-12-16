@@ -209,6 +209,25 @@ describe('Where a song starts (unit)', () => {
     await player.play();
     assert.deepStrictEqual(device.places.slice(-2), ['forget calm', 'load calm']);
   });
+
+  test('a run playing its own music over a song paused for hours still leaves the song to start from its beginning', async () => {
+    const { device, player, clock } = makePlayer();
+    await player.play();
+    clock.now = 1000;
+    await player.pause();
+
+    clock.now = 1000 + REWIND_AFTER_MS + 10_000;
+    await player.takeDeck(false);
+    await player.cueTrackAt({ id: 'fervent', file: 'fervent.mka' }, 11478, 47);
+    await player.play();
+    clock.now += 25_000;
+    await player.restoreSong(true);
+    const restored = device.places.length;
+
+    clock.now += 60_000;
+    await player.play();
+    assert.deepStrictEqual(device.places.slice(restored), ['forget calm', 'load calm']);
+  });
 });
 
 describe('Moving the volume over time (unit)', () => {
