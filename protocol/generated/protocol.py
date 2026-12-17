@@ -206,7 +206,7 @@ class ConsoleInput(TypedDict):
     """
     id: str  # Value to pass to enableConsoleInput
     label: str  # What to call it on screen, e.g. '목사님 마이크'
-    nominalDb: float  # Where this input is meant to sit, in decibels — the level enableConsoleInput puts it back to. Marked on a meter, it shows at a glance that a fader has been moved by hand.
+    nominalDb: float  # Where this input is meant to sit, in decibels — the level enableConsoleInput puts it back to, unless it is adjustable. Marked on a meter, it shows at a glance that a fader has been moved by hand.
     strips: list[str]  # The X32 strips it drives, named as deskUse names them, so a screen can mark it while the server holds one of them
     adjustable: bool  # Whether a person may set its level with setConsoleInputLevel. A screen draws a control for the level only where this is true; the others are only switched on, back at nominalDb
     state: ConsoleRead
@@ -873,16 +873,18 @@ class AuthenticateArgs(TypedDict):
 
 class EnableConsoleInputArgs(TypedDict):
     """
-    Switch a mixing console input on. Not subject to the audio lock, and open
-    to anyone the admin lock is not holding back — the console keeps no
-    protected state. It reports nothing back, so there is no attribute to
-    read. Refused with consoleHeld while the server has set part of the desk
-    aside and this input is in it: the server puts it back itself when it is
-    done, and the input can be switched on again then. Refused with
-    consoleSilent, before anything is sent, while the desk is not answering —
-    every input in the console attribute reads unknown, the same test a screen
-    shows it by. Nothing is kept for later: a desk switched on again is not
-    changed by a press it missed.
+    Switch a mixing console input on, its faders put back to nominalDb —
+    except an adjustable input, which comes back on at the level a person left
+    it. Not subject to the audio lock, and open to anyone the admin lock is
+    not holding back — the console keeps no protected state. It reports
+    nothing back, so there is no attribute to read. Refused with consoleHeld
+    while the server has set part of the desk aside and this input is in it:
+    the server puts it back itself when it is done, and the input can be
+    switched on again then. Refused with consoleSilent, before anything is
+    sent, while the desk is not answering — every input in the console
+    attribute reads unknown, the same test a screen shows it by. Nothing is
+    kept for later: a desk switched on again is not changed by a press it
+    missed.
     """
     input: str  # An id from the console attribute
 

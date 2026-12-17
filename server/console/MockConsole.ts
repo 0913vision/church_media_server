@@ -191,7 +191,9 @@ class MockConsole implements ConsoleDevice {
     await this.delay(50);
     // Note(yoochan.kim): the same order X32Console sends in, so the log here reads like the log there.
     for (const channel of input.CHANNELS) this.write(channel.ON_ADDRESS, UNMUTE, 'server');
-    for (const channel of input.CHANNELS) this.write(channel.FADER_ADDRESS, faderFromDb(channel.FADER_DB), 'server');
+    if (!input.ADJUSTABLE) {
+      for (const channel of input.CHANNELS) this.write(channel.FADER_ADDRESS, faderFromDb(channel.FADER_DB), 'server');
+    }
     this.announce();
     log.info('mockConsole', null, 'Console input enabled', { input: input.ID });
   }

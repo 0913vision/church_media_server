@@ -266,8 +266,8 @@ export interface ConsoleInput {
   label: string;
   /**
    * Where this input is meant to sit, in decibels — the level enableConsoleInput puts
-   * it back to. Marked on a meter, it shows at a glance that a fader has been moved by
-   * hand.
+   * it back to, unless it is adjustable. Marked on a meter, it shows at a glance that
+   * a fader has been moved by hand.
    */
   nominalDb: number;
   /**
@@ -974,15 +974,16 @@ export const COMMANDS = {
    */
   authenticate: { permission: 'any' },
   /**
-   * Switch a mixing console input on. Not subject to the audio lock, and open to
-   * anyone the admin lock is not holding back — the console keeps no protected state.
-   * It reports nothing back, so there is no attribute to read. Refused with
-   * consoleHeld while the server has set part of the desk aside and this input is in
-   * it: the server puts it back itself when it is done, and the input can be switched
-   * on again then. Refused with consoleSilent, before anything is sent, while the desk
-   * is not answering — every input in the console attribute reads unknown, the same
-   * test a screen shows it by. Nothing is kept for later: a desk switched on again is
-   * not changed by a press it missed.
+   * Switch a mixing console input on, its faders put back to nominalDb — except an
+   * adjustable input, which comes back on at the level a person left it. Not subject
+   * to the audio lock, and open to anyone the admin lock is not holding back — the
+   * console keeps no protected state. It reports nothing back, so there is no
+   * attribute to read. Refused with consoleHeld while the server has set part of the
+   * desk aside and this input is in it: the server puts it back itself when it is
+   * done, and the input can be switched on again then. Refused with consoleSilent,
+   * before anything is sent, while the desk is not answering — every input in the
+   * console attribute reads unknown, the same test a screen shows it by. Nothing is
+   * kept for later: a desk switched on again is not changed by a press it missed.
    */
   enableConsoleInput: { permission: 'any' },
   /**

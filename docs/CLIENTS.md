@@ -222,7 +222,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
   `db` from −90 (the X32's −∞) to +10, for an input whose `console` entry has `adjustable: true` — only 외부입력, aux
   in 3 and 4 together. Gated and refused as x32 초기화 is; any other input, or a level outside that, is
   `invalidValue`. It moves the faders only: a muted input stays muted. The reading follows in `console` within a
-  second.
+  second. `enableConsoleInput` on 외부입력 switches it on at the level it was left at, never at its `nominalDb`.
 
 ### What a key needs to draw itself
 

@@ -249,7 +249,10 @@ class X32Console implements ConsoleDevice {
 
     const { UNMUTE } = CONSOLE_CONFIG.OSC_VALUES;
     for (const channel of input.CHANNELS) await this.sendOscCommand(channel.ON_ADDRESS, UNMUTE);
-    for (const channel of input.CHANNELS) await this.sendOscCommand(channel.FADER_ADDRESS, faderFromDb(channel.FADER_DB));
+    // Note(yoochan.kim): an input a person sets the level of comes back on at the level they left it.
+    if (!input.ADJUSTABLE) {
+      for (const channel of input.CHANNELS) await this.sendOscCommand(channel.FADER_ADDRESS, faderFromDb(channel.FADER_DB));
+    }
 
     this.echoPoll();
   }

@@ -118,6 +118,14 @@ describe('Console readback', () => {
       const desk = (await mockSnapshot()).inputs.find((input) => input.id === EXT.ID)!;
       assert.deepEqual(desk.channels.map((channel) => Math.round(channel.fader.db)), [-12, -12]);
 
+      // Note(yoochan.kim): switched on, it comes back at the level a person left it, not at a level of the server's.
+      const on = sock.waitForState((patch) =>
+        patch.console?.some((input) => input.id === EXT.ID && input.state.kind === 'read' && input.state.on) === true,
+      );
+      sock.invoke('enableConsoleInput', { input: EXT.ID });
+      const heard = (await on).console!.find((input) => input.id === EXT.ID)!;
+      assert.ok(heard.state.kind === 'read' && Math.abs(heard.state.db + 12) < 0.2, JSON.stringify(heard.state));
+
       for (const args of [{ input: 'mic', db: -12 }, { input: EXT.ID, db: 11 }, { input: EXT.ID, db: -91 }, { input: EXT.ID, db: 'loud' }]) {
         const refused = sock.waitForRejected('setConsoleInputLevel');
         sock.invoke('setConsoleInputLevel', args);
