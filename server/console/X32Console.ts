@@ -21,6 +21,8 @@ const ECHO_POLL_MS = [120, 400];
 // Note(yoochan.kim): UDP over Wi-Fi, so one lost question is asked again before the desk counts as gone.
 const QUERY_WAIT_MS = 250;
 const QUERY_ASKS = 3;
+// Note(yoochan.kim): a value this soon after a question on its address is the answer, not something the desk pushed.
+const ANSWER_MS = 1000;
 
 const INPUTS = CONSOLE_CONFIG.INPUTS;
 const METERS = CONSOLE_CONFIG.METERS;
@@ -41,8 +43,11 @@ class X32Console implements ConsoleDevice {
   private readonly client: InstanceType<typeof UDPPort>;
   private readonly heard = new Map<string, { value: number; at: number }>();
   private readonly listeners: (() => void)[] = [];
-  private readonly wireListeners: ((address: string, value: DeskValue) => void)[] = [];
+  private readonly wireListeners: ((address: string, value: DeskValue, asked: boolean) => void)[] = [];
+  private readonly sendListeners: ((address: string, value: DeskValue) => void)[] = [];
   private readonly waiting = new Map<string, ((value: DeskValue) => void)[]>();
+  /** When each address was last asked about, so its answer is told apart from a push. */
+  private readonly asked = new Map<string, number>();
   /** By the meter page's address, which is what its frames come back under. */
   private readonly meterWatches = new Map<string, MeterWatch>();
   private lastAnnounced = '';
@@ -96,7 +101,7 @@ class X32Console implements ConsoleDevice {
   }
 
   private poll(): void {
-    for (const address of POLLED) this.client.send({ address });
+    for (const address of POLLED) this.ask(address);
     this.announceIfChanged();
   }
 
@@ -131,7 +136,7 @@ class X32Console implements ConsoleDevice {
           return;
         }
         asks += 1;
-        this.client.send({ address });
+        this.ask(address);
         timer = setTimeout(ask, QUERY_WAIT_MS);
       };
       this.waiting.set(address, [...(this.waiting.get(address) ?? []), answered]);
@@ -141,10 +146,21 @@ class X32Console implements ConsoleDevice {
 
   async send(address: string, value: DeskValue): Promise<void> {
     this.client.send({ address, args: [{ type: value.type, value: value.value }] });
+    for (const listener of this.sendListeners) listener(address, value);
   }
 
-  onWire(listener: (address: string, value: DeskValue) => void): void {
+  onWire(listener: (address: string, value: DeskValue, asked: boolean) => void): void {
     this.wireListeners.push(listener);
+  }
+
+  onSend(listener: (address: string, value: DeskValue) => void): void {
+    this.sendListeners.push(listener);
+  }
+
+  /** A question: the address alone, which the desk answers with what it holds. */
+  private ask(address: string): void {
+    this.asked.set(address, Date.now());
+    this.client.send({ address });
   }
 
   watchMeters(meter: LevelMeter['kind'], listener: (levels: readonly number[]) => void): () => void {
@@ -186,7 +202,10 @@ class X32Console implements ConsoleDevice {
       this.waiting.delete(address);
       for (const waiter of waiters) waiter(value);
     }
-    for (const listener of this.wireListeners) listener(address, value);
+    const askedAt = this.asked.get(address);
+    const asked = askedAt !== undefined && Date.now() - askedAt <= ANSWER_MS;
+    if (asked) this.asked.delete(address);
+    for (const listener of this.wireListeners) listener(address, value, asked);
   }
 
   private freshValue(address: string): number | undefined {
@@ -218,6 +237,7 @@ class X32Console implements ConsoleDevice {
         address: address,
         args: [{ type: 'f', value: args }]
       });
+      for (const listener of this.sendListeners) listener(address, { type: 'f', value: args });
       resolve();
     });
   }

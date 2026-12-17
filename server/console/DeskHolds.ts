@@ -7,6 +7,7 @@ import { DeskUser } from '../protocol.ts';
 import type { ConsoleDevice } from './ConsoleDevice.ts';
 import { sameValue } from './desk.ts';
 import type { DeskChange, DeskValue } from './desk.ts';
+import { actingAs } from './deskActor.ts';
 import { deskSetting, stripRank } from './deskNames.ts';
 
 /** What a hold has to put back: an address, and what it held before the hold first changed it. */
@@ -254,8 +255,11 @@ class DeskHolds {
       this.watch.changed();
     }
     hold.expected.set(change.address, change.value);
-    await this.desk.send(change.address, change.value);
-    await this.confirm(change.address, change.value);
+    // Note(yoochan.kim): sent as the hold's, so the desk's record says what changed it.
+    await actingAs({ by: hold.by, restore: false }, async () => {
+      await this.desk.send(change.address, change.value);
+      await this.confirm(change.address, change.value);
+    });
   }
 
   /** First miss: X32 still applying it; later: lost on UDP, so resent, safe as the same value changes nothing. */
@@ -289,8 +293,10 @@ class DeskHolds {
     while (hold.entries.length > 0) {
       const entry = hold.entries[hold.entries.length - 1]!;
       try {
-        await this.desk.send(entry.address, entry.original);
-        await this.confirm(entry.address, entry.original);
+        await actingAs({ by: hold.by, restore: true }, async () => {
+          await this.desk.send(entry.address, entry.original);
+          await this.confirm(entry.address, entry.original);
+        });
       } catch (error) {
         hold.phase = 'waiting';
         if (!waited || hold.entries.length < left) this.watch.changed();

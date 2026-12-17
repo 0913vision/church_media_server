@@ -14,7 +14,7 @@ interface SocketLike {
 type LogExtra = Record<string, unknown>;
 
 /** Local time like the schedules, offset kept for a log read elsewhere; ms as a press and its effect share a second. */
-function timestamp(at: Date): string {
+export function timestamp(at: Date): string {
   const pad = (value: number): string => String(value).padStart(2, '0');
   const offsetMinutes = -at.getTimezoneOffset();
   const sign = offsetMinutes >= 0 ? '+' : '-';

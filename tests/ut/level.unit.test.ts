@@ -85,7 +85,7 @@ class FakeMpv {
 class MeterDesk implements ConsoleDevice {
   readonly values = new Map<string, DeskValue>(SERVICE);
   sendsMeters = true;
-  private readonly wire: ((address: string, value: DeskValue) => void)[] = [];
+  private readonly wire: ((address: string, value: DeskValue, asked: boolean) => void)[] = [];
   /** One frame to each listener, read off the meter it asked for. */
   private readonly meters = new Set<() => void>();
   private timer: NodeJS.Timeout | null = null;
@@ -105,13 +105,13 @@ class MeterDesk implements ConsoleDevice {
     this.values.set(address, value);
   }
 
-  onWire(listener: (address: string, value: DeskValue) => void): void {
+  onWire(listener: (address: string, value: DeskValue, asked: boolean) => void): void {
     this.wire.push(listener);
   }
 
   hand(address: string, value: DeskValue): void {
     this.values.set(address, value);
-    for (const listener of this.wire) listener(address, value);
+    for (const listener of this.wire) listener(address, value, false);
   }
 
   watchMeters(kind: 'output' | 'main', listener: (levels: readonly number[]) => void): () => void {
@@ -140,6 +140,7 @@ class MeterDesk implements ConsoleDevice {
   async initialize(): Promise<void> {}
   read(): [] { return []; }
   onChange(): void {}
+  onSend(): void {}
 }
 
 function entry(id: string, durationSec: number, volume: number): LibraryEntry {

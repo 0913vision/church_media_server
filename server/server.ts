@@ -20,6 +20,7 @@ import MixerConsole from './console/MixerConsole.ts';
 import X32Console from './console/X32Console.ts';
 import MockConsole from './console/MockConsole.ts';
 import DeskHolds from './console/DeskHolds.ts';
+import DeskLog from './console/DeskLog.ts';
 import type { DeskJournalEntry } from './console/DeskHolds.ts';
 import { CONSOLE_CONFIG } from './constants/consoleConfig.ts';
 import LevelMatcher from './level/LevelMatcher.ts';
@@ -69,6 +70,8 @@ class MediaServer {
     // Note(yoochan.kim): built first, because the HTTP door has to know whether a mock is behind it.
     const mockConsole = DEVICE_CONFIG.CONSOLE_MODE === 'MOCK' ? new MockConsole() : null;
     const consoleDevice: ConsoleDevice = mockConsole ?? new X32Console();
+    // Note(yoochan.kim): listening before anything can send, a hold left from before a restart putting back included.
+    new DeskLog(consoleDevice, requireEnv('X32_LOG_DIR'), CONSOLE_CONFIG.RECORD);
     // Note(yoochan.kim): a page that can move the masters must not exist when they are real.
     const serveMockDesk = mockConsole ? createMockView(mockConsole) : null;
 

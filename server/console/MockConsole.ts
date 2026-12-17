@@ -70,7 +70,8 @@ class MockConsole implements ConsoleDevice {
   private readonly wire = new Map<string, number>();
   private journal: MockMessage[] = [];
   private readonly listeners: (() => void)[] = [];
-  private readonly wireListeners: ((address: string, value: DeskValue) => void)[] = [];
+  private readonly wireListeners: ((address: string, value: DeskValue, asked: boolean) => void)[] = [];
+  private readonly sendListeners: ((address: string, value: DeskValue) => void)[] = [];
   private answering = true;
 
   constructor() {
@@ -104,6 +105,7 @@ class MockConsole implements ConsoleDevice {
 
     this.journal.push(entry);
     if (this.journal.length > JOURNAL_LIMIT) this.journal = this.journal.slice(-JOURNAL_LIMIT);
+    if (from === 'server') for (const listener of this.sendListeners) listener(address, this.typed(address, value));
   }
 
   /** Gives every address a value, so nothing about this desk is undefined. */
@@ -135,7 +137,7 @@ class MockConsole implements ConsoleDevice {
     this.write(address, value, 'desk');
     this.announce();
     // Note(yoochan.kim): a real desk pushes a hand's move to every subscriber
-    for (const listener of this.wireListeners) listener(address, this.typed(address, this.wire.get(address)!));
+    for (const listener of this.wireListeners) listener(address, this.typed(address, this.wire.get(address)!), false);
     return true;
   }
 
@@ -163,8 +165,12 @@ class MockConsole implements ConsoleDevice {
     this.announce();
   }
 
-  onWire(listener: (address: string, value: DeskValue) => void): void {
+  onWire(listener: (address: string, value: DeskValue, asked: boolean) => void): void {
     this.wireListeners.push(listener);
+  }
+
+  onSend(listener: (address: string, value: DeskValue) => void): void {
+    this.sendListeners.push(listener);
   }
 
   // Note(yoochan.kim): no audio behind this desk, so no meter frame, and whatever waits for one never plays here.

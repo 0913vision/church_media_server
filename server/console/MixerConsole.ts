@@ -6,6 +6,7 @@ import type { ConsoleDevice } from './ConsoleDevice.ts';
 import type { DeskChange } from './desk.ts';
 import { dbFromFader } from './faderLevel.ts';
 import { DeskHeldError } from './DeskHolds.ts';
+import { actingAs } from './deskActor.ts';
 import type DeskHolds from './DeskHolds.ts';
 import type { HeldDesk } from './DeskHolds.ts';
 
@@ -41,10 +42,11 @@ class MixerConsole {
     private readonly holds: DeskHolds,
   ) {}
 
-  /** Refused with DeskHeldError while a hold has any address the input drives, then DeskSilentError. */
-  async enable(inputId: string): Promise<void> {
+  /** Refused with DeskHeldError while a hold has any address the input drives, then DeskSilentError. client is who pressed. */
+  async enable(inputId: string, client: string): Promise<void> {
+    const write = (): Promise<void> => actingAs({ by: 'enable', client }, () => this.console.enable(inputId));
     try {
-      await this.holds.writing(inputAddresses(inputId), () => this.whenAnswering(() => this.console.enable(inputId)));
+      await this.holds.writing(inputAddresses(inputId), () => this.whenAnswering(write));
     } catch (error) {
       if (!refused(error)) {
         log.error('mixerConsole', null, 'Error enabling console input', { input: inputId, error: errorMessage(error) });
@@ -54,9 +56,10 @@ class MixerConsole {
   }
 
   /** Refused with DeskHeldError while a hold has any address it would write, then DeskSilentError — nothing is sent. */
-  async initialize(): Promise<void> {
+  async initialize(client: string): Promise<void> {
+    const write = (): Promise<void> => actingAs({ by: 'initialize', client }, () => this.console.initialize());
     try {
-      await this.holds.writing(INITIALIZE_ADDRESSES, () => this.whenAnswering(() => this.console.initialize()));
+      await this.holds.writing(INITIALIZE_ADDRESSES, () => this.whenAnswering(write));
     } catch (error) {
       if (!refused(error)) {
         log.error('mixerConsole', null, 'Error initializing console', { error: errorMessage(error) });

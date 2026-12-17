@@ -40,6 +40,8 @@ const TEST_FILESERVER_URL = process.env.FILESERVER_URL ?? 'http://localhost:1';
 const TEST_FILESERVER_PASSWORD = process.env.FILESERVER_PASSWORD ?? 'test';
 // Note(yoochan.kim): NTP's own 123 is root's on Linux, so the tests ask on a free one.
 export const TEST_NTP_PORT = Number(process.env.NTP_PORT ?? '4123');
+// Note(yoochan.kim): a temp folder, so the tests' desk traffic never joins this machine's own record of the X32.
+const TEST_X32_LOG_DIR = path.join(os.tmpdir(), `cms-test-x32-log-${process.pid}`);
 // Note(yoochan.kim): a stand-in, so no test reaches YouTube. The video id picks its answer.
 const TEST_YTDLP_PATH = path.resolve('./tests/fixtures/fake-yt-dlp.mjs');
 
@@ -105,6 +107,7 @@ export async function ensureServer(): Promise<void> {
   process.env.FILESERVER_URL = TEST_FILESERVER_URL;
   process.env.FILESERVER_PASSWORD = TEST_FILESERVER_PASSWORD;
   process.env.NTP_PORT = String(TEST_NTP_PORT);
+  process.env.X32_LOG_DIR = TEST_X32_LOG_DIR;
   // Note(yoochan.kim): Start from a clean slate so boot uses INITIAL defaults, not a prior run.
   fs.rmSync(TEST_STATE_FILE_PATH, { force: true });
   copyManifest();

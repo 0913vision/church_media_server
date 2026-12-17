@@ -34,8 +34,8 @@ class FakeDesk implements ConsoleDevice {
   /** Addresses whose next message never arrives, as a UDP datagram can be lost. */
   readonly lose = new Set<string>();
   unplugged = false;
-  onSend: ((address: string) => void) | null = null;
-  private readonly wire: ((address: string, value: DeskValue) => void)[] = [];
+  beforeSend: ((address: string) => void) | null = null;
+  private readonly wire: ((address: string, value: DeskValue, asked: boolean) => void)[] = [];
 
   constructor(initial: Record<string, DeskValue>) {
     for (const [address, value] of Object.entries(initial)) this.values.set(address, value);
@@ -44,36 +44,37 @@ class FakeDesk implements ConsoleDevice {
   async query(address: string): Promise<DeskValue> {
     const value = this.values.get(address);
     if (this.unplugged || this.silent.has(address) || !value) throw new Error(`no answer for ${address}`);
-    for (const listener of this.wire) listener(address, value);
+    for (const listener of this.wire) listener(address, value, true);
     return value;
   }
 
   async send(address: string, value: DeskValue): Promise<void> {
-    this.onSend?.(address);
+    this.beforeSend?.(address);
     if (this.unplugged || this.lose.delete(address)) return;
     this.sent.push(`${address}=${value.value}`);
     this.values.set(address, value);
   }
 
-  onWire(listener: (address: string, value: DeskValue) => void): void {
+  onWire(listener: (address: string, value: DeskValue, asked: boolean) => void): void {
     this.wire.push(listener);
   }
 
   /** Someone at the desk moves it. */
   hand(address: string, value: DeskValue): void {
     this.values.set(address, value);
-    for (const listener of this.wire) listener(address, value);
+    for (const listener of this.wire) listener(address, value, false);
   }
 
   /** An answer to an earlier question turns up now, the desk itself unchanged. */
   late(address: string, value: DeskValue): void {
-    for (const listener of this.wire) listener(address, value);
+    for (const listener of this.wire) listener(address, value, true);
   }
 
   async enable(): Promise<void> {}
   async initialize(): Promise<void> {}
   read(): [] { return []; }
   onChange(): void {}
+  onSend(): void {}
   watchMeters(): () => void { return () => {}; }
 }
 
@@ -107,7 +108,7 @@ describe('Holding part of the desk', () => {
   test('a change lost on the way is sent again, going and coming back, and the hold goes on', async () => {
     const { desk, holds, journal } = rig();
     const tries: string[] = [];
-    desk.onSend = (address) => tries.push(address);
+    desk.beforeSend = (address) => tries.push(address);
     desk.lose.add(AUX_ON);
     const lines: string[] = [];
     const print = console.log;
@@ -215,7 +216,7 @@ describe('Holding part of the desk', () => {
   test('what is to be put back is written down before the change reaches the desk', async () => {
     const { desk, holds, journal } = rig();
     const writtenAtSend: (readonly DeskJournalEntry[])[] = [];
-    desk.onSend = () => writtenAtSend.push(journal());
+    desk.beforeSend = () => writtenAtSend.push(journal());
 
     await holds.holding(DeskUser.COUNTDOWN, [off(auxin(5))], async () => {});
 
@@ -227,7 +228,7 @@ describe('Holding part of the desk', () => {
   test('the desk as it was, every address, is written down before the first change is sent', async () => {
     const { desk, holds, journal } = rig();
     const writtenAtSend: (readonly DeskJournalEntry[])[] = [];
-    desk.onSend = () => writtenAtSend.push(journal());
+    desk.beforeSend = () => writtenAtSend.push(journal());
 
     await holds.holding(DeskUser.COUNTDOWN, [off(auxin(5)), fader(auxin(5), -10), off(ch(1))], async () => {});
 
@@ -302,9 +303,9 @@ describe('Holding the mock desk', () => {
 
     await mixer.holding(DeskUser.COUNTDOWN, [off(auxin(5))], async () => {
       assert.equal(aux(), false);
-      await assert.rejects(mixer.enable('aux'), DeskHeldError);
-      await assert.rejects(mixer.initialize(), DeskHeldError);
-      await mixer.enable('mic');
+      await assert.rejects(mixer.enable('aux', 'test'), DeskHeldError);
+      await assert.rejects(mixer.initialize('test'), DeskHeldError);
+      await mixer.enable('mic', 'test');
     });
 
     assert.equal(aux(), true);

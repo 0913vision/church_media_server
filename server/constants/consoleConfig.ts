@@ -67,6 +67,16 @@ export const CONSOLE_CONFIG = {
   // Note(yoochan.kim): the room's own names for strips, which a person at the desk knows them by; the rest go by the desk's.
   STRIP_NAMES: { [AUX_MIX]: "AuxMix" } as Readonly<Record<string, string>>,
 
+  /** The desk's record: every value it reports and every value sent to it, a file a day. */
+  RECORD: {
+    // Note(yoochan.kim): the user's figure (2026-12-18, "30일 정도"); older days' files are deleted.
+    KEEP_DAYS: 30,
+    // Note(yoochan.kim): a hand's drag is one line, closed once the fader rests this long, as a volume drag is in the log.
+    FOLD_QUIET_MS: 700,
+    // Note(yoochan.kim): the desk answers a read just after a change with the old value, so that is not a hand.
+    OWN_ECHO_MS: 1500,
+  },
+
   HOLD: {
     // Note(yoochan.kim): counts once read back; the first miss is the desk still applying it, later misses resend.
     CONFIRM_ATTEMPTS: 5,
