@@ -71,6 +71,7 @@ class MockConsole implements ConsoleDevice {
   private journal: MockMessage[] = [];
   private readonly listeners: (() => void)[] = [];
   private readonly wireListeners: ((address: string, value: DeskValue) => void)[] = [];
+  private answering = true;
 
   constructor() {
     this.boot();
@@ -138,8 +139,21 @@ class MockConsole implements ConsoleDevice {
     return true;
   }
 
+  /**
+   * Switched off, the desk answers nothing: every input reads unknown, as a real one's
+   * goes stale, and a question goes unanswered. What is sent is still logged, so a
+   * server sending into silence shows.
+   */
+  power(on: boolean): void {
+    if (this.answering === on) return;
+    this.answering = on;
+    log.info('mockConsole', null, on ? 'Mock console switched on' : 'Mock console switched off');
+    this.announce();
+  }
+
   async query(address: string): Promise<DeskValue> {
     if (deskAddress(address) === null) throw new Error(`No ${address} on this desk`);
+    if (!this.answering) throw new Error(`The desk did not answer for ${address}`);
     return this.typed(address, this.wire.get(address) ?? 0);
   }
 
@@ -200,7 +214,7 @@ class MockConsole implements ConsoleDevice {
       const first = input.CHANNELS[0]!;
       // Note(yoochan.kim): rounded the way X32Console rounds what it hears
       const level = Math.round((this.wire.get(first.FADER_ADDRESS) ?? 0) * 1000) / 1000;
-      const state: ConsoleRead = {
+      const state: ConsoleRead = !this.answering ? { kind: 'unknown' } : {
         kind: 'read',
         on: this.wire.get(first.ON_ADDRESS) === UNMUTE,
         db: dbFromFader(level),

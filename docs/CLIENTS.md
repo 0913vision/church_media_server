@@ -128,6 +128,8 @@ Refusal reasons a key can meet (all of them: `RejectReason` in `PROTOCOL.md`):
 | `windowPassed` | That entry does not run today, or today's window has closed |
 | `noFlow` | Nothing to stop |
 | `countdownUnderway` | Started inside the entry's countdown block (10 s before its first notice to zero) |
+| `consoleHeld` | A countdown or a level measurement holds part of the X32 that x32 초기화 would change |
+| `consoleSilent` | The X32 is not answering (every `console` input reads `unknown`): switched off or out of reach |
 
 ## 5. The four keys
 
@@ -205,11 +207,15 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 - **x32 초기화** (the app's own, a two-finger hold and [네]): `invoke {command: 'initializeConsole', args: {}}`, open to
   anyone the gate lets through. It switches on 음악 재생기 (aux in 5) and 목사님 마이크 (ch 1 and 2) and puts their
   faders back (0, −2.5 and +3.5 dB), releases mute group 1, sets matrix 1 to −9 dB and on, then 500 ms later the main
-  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk. Refused at once with `adminLocked` (gate on,
-  not admin) or `consoleHeld` (a countdown or a level measurement holds part of it), before anything is sent.
-  Otherwise nothing answers, not even when the desk is switched off: `console` is the only sign, each input
-  `{kind: 'unknown'}` while the desk does not answer and `{kind: 'read', on, db}` once it does, told when the reading
-  changes. The app says "본당 음향을 예배와 동일하게 맞췄어요" when it is done.
+  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk. Refused at once, before anything is sent, with
+  `adminLocked` (gate on, not admin), then `consoleHeld` (a countdown or a level measurement holds part of it), then
+  `consoleSilent` (the X32 is not answering). Otherwise nothing answers: `console` is the only sign, told when the
+  reading changes. The server asks the X32 every 2 s, and an answer older than 7 s no longer counts, so each input is
+  `{kind: 'read', on, db}` while the desk answers and `{kind: 'unknown'}` from 5 to 7 s after it stops. **Every
+  input `unknown` is the X32 switched off or out of reach**, the test the app shows "음향 장비 응답 없음" by and the
+  server refuses by, so a key drawn from it never disagrees with the server; the refusal covers the seconds before
+  the reading lapses. A press refused is never kept: the X32 switched on again is not changed by it. The app says
+  "본당 음향을 예배와 동일하게 맞췄어요" when it is done.
 
 ### What a key needs to draw itself
 
@@ -221,7 +227,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 | `volume` | The level sounding now, 0 to 100 on the X32 fader's shape (100 = 0 dB, 70 = −9, 50 = −20). During a run, the run's level |
 | `mute` | `'muted'` or `'unmuted'` |
 | `song`, `deck` | The panel's song, and whether it is what is on the deck (above: a run's track is not told) |
-| `console` | 음악 재생기 and 목사님 마이크 as the X32 last answered, or `unknown` while it does not |
+| `console` | 음악 재생기 and 목사님 마이크 as the X32 last answered, or `unknown` while it does not. Every input `unknown`: x32 초기화 would be `consoleSilent` |
 | `audioLock` | A fade or a move under way: keys 1 to 3 would be `deviceBusy`. After key 2 or 3, its `false` is the move landing |
 | `flow.phase` | 자동진행: `'idle'` is off; `'waiting'`, `'holding'`, `'playing'` are on, `flow.id` saying which entry. `playing`, or `holding` with `deckHeld`, means keys 1 to 3 are refused |
 | `schedule` | Entry names and ids for key 4 |
@@ -244,7 +250,7 @@ fake.refuse('moveVolume', 'flowActive', 1);  // the next one refused with that r
 fake.silent();        // answers nothing, sends no ping or patch, keeps the connection; fake.silent(false) to resume
 fake.drop();          // closes every connection as a Wi-Fi drop does; socket.io-client reconnects by itself
 fake.restart();       // as the server restarting: paused, gate open, no run, connections closed
-fake.desk({ answering: false });  // the X32 switched off; { held: true } a countdown holding it; { on: { aux: false } } a hand at it
+fake.desk({ answering: false });  // the X32 switched off (consoleSilent); { held: true } a countdown holding it; { on: { aux: false } } a hand at it
 fake.set({ flow: { phase: 'idle' } });  // change attributes as the server would on its own, telling everyone
 fake.state(); fake.devices(); fake.received;  // what it holds, who connected, everything clients sent
 await fake.close();
@@ -277,6 +283,8 @@ are not listed in its `ready`.
    during a rising move stopped the move and faded out; now it is refused with `deviceBusy` until the move has
    landed. A move to the level already playing now sends `audioLock` true and false. On the Pi since 2026-12-17
    06:18.
-5. **A run's track is not told as `deck`** (§5): a connected client keeps the deck it was last told through a run,
+5. **Changed 2026-12-17 (the user):** x32 초기화 with the X32 switched off is refused with `consoleSilent` (§5);
+   before, it was sent into nothing and not refused. Not on the Pi yet.
+6. **A run's track is not told as `deck`** (§5): a connected client keeps the deck it was last told through a run,
    and one that reads during a run's music is left with the run's track afterwards. A server question, put to the
    user; until it is settled, judge a run by `flow`.

@@ -25,6 +25,15 @@ const INITIALIZE_ADDRESSES = [
   MAIN.ON_ADDRESS,
 ];
 
+/** The desk is not answering, so a person's change was not sent; nothing is kept to send later. */
+export class DeskSilentError extends Error {
+  constructor() {
+    super('The desk is not answering');
+  }
+}
+
+const refused = (error: unknown): boolean => error instanceof DeskHeldError || error instanceof DeskSilentError;
+
 /** High-level console controller; the backend (X32 or Mock) is the composition root's pick. */
 class MixerConsole {
   constructor(
@@ -32,28 +41,34 @@ class MixerConsole {
     private readonly holds: DeskHolds,
   ) {}
 
-  /** Refused with DeskHeldError while a hold has any address the input drives. */
+  /** Refused with DeskHeldError while a hold has any address the input drives, then DeskSilentError. */
   async enable(inputId: string): Promise<void> {
     try {
-      await this.holds.writing(inputAddresses(inputId), () => this.console.enable(inputId));
+      await this.holds.writing(inputAddresses(inputId), () => this.whenAnswering(() => this.console.enable(inputId)));
     } catch (error) {
-      if (!(error instanceof DeskHeldError)) {
+      if (!refused(error)) {
         log.error('mixerConsole', null, 'Error enabling console input', { input: inputId, error: errorMessage(error) });
       }
       throw error;
     }
   }
 
-  /** Refused with DeskHeldError while a hold has any address it would write — nothing is sent. */
+  /** Refused with DeskHeldError while a hold has any address it would write, then DeskSilentError — nothing is sent. */
   async initialize(): Promise<void> {
     try {
-      await this.holds.writing(INITIALIZE_ADDRESSES, () => this.console.initialize());
+      await this.holds.writing(INITIALIZE_ADDRESSES, () => this.whenAnswering(() => this.console.initialize()));
     } catch (error) {
-      if (!(error instanceof DeskHeldError)) {
+      if (!refused(error)) {
         log.error('mixerConsole', null, 'Error initializing console', { error: errorMessage(error) });
       }
       throw error;
     }
+  }
+
+  // Note(yoochan.kim): silent is every input unknown, the test a screen shows it by, so the two never disagree.
+  private async whenAnswering(write: () => Promise<void>): Promise<void> {
+    if (!this.read().some((input) => input.state.kind === 'read')) throw new DeskSilentError();
+    await write();
   }
 
   /** Sets part of the desk aside for the body and puts it back afterwards — see DeskHolds. */

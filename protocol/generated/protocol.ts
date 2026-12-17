@@ -79,6 +79,7 @@ export const RejectReason = {
   FETCH_FAILED: 'fetchFailed',
   FETCH_BUSY: 'fetchBusy',
   CONSOLE_HELD: 'consoleHeld',
+  CONSOLE_SILENT: 'consoleSilent',
   LEVEL_MATCHING: 'levelMatching',
   DECK_PLAYING: 'deckPlaying',
   DECK_MUTED: 'deckMuted',
@@ -917,6 +918,9 @@ export const ATTRIBUTES = {
    * mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk,
    * and the desk's next answer changes this. Each starts unknown and falls back to
    * unknown when the desk stops answering, so a dead console never wears a live face.
+   * Every input unknown means the desk is not answering — switched off or out of reach
+   * — and enableConsoleInput and initializeConsole are refused with consoleSilent
+   * then.
    */
   console: { access: 'ro' },
   /**
@@ -967,7 +971,10 @@ export const COMMANDS = {
    * It reports nothing back, so there is no attribute to read. Refused with
    * consoleHeld while the server has set part of the desk aside and this input is in
    * it: the server puts it back itself when it is done, and the input can be switched
-   * on again then.
+   * on again then. Refused with consoleSilent, before anything is sent, while the desk
+   * is not answering — every input in the console attribute reads unknown, the same
+   * test a screen shows it by. Nothing is kept for later: a desk switched on again is
+   * not changed by a press it missed.
    */
   enableConsoleInput: { permission: 'any' },
   /**
@@ -979,7 +986,9 @@ export const COMMANDS = {
    * attribute. Takes a few hundred milliseconds to finish, so a client should not
    * expect the reading to have changed by the time the call returns. Refused with
    * consoleHeld, before anything is sent, while the server has set aside any part of
-   * the desk it would write.
+   * the desk it would write, and then with consoleSilent while the desk is not
+   * answering (every input reads unknown), as enableConsoleInput is. Nothing is kept
+   * for later: a desk switched on again is not changed by a press it missed.
    */
   initializeConsole: { permission: 'any' },
   /**
@@ -1384,6 +1393,9 @@ export interface State {
    * mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk,
    * and the desk's next answer changes this. Each starts unknown and falls back to
    * unknown when the desk stops answering, so a dead console never wears a live face.
+   * Every input unknown means the desk is not answering — switched off or out of reach
+   * — and enableConsoleInput and initializeConsole are refused with consoleSilent
+   * then.
    */
   console: ConsoleInput[];
   /**

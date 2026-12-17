@@ -428,14 +428,16 @@ export async function startFakeMediaServer(options = {}) {
       finish();
       return null;
     },
-    // As on the server: anyone the gate lets through; refused before anything reaches the desk, otherwise silent, even
-    // when the desk is off. Each input switched on and its fader put back, the mute group, the matrix, then the main.
+    // As on the server: anyone the gate lets through; refused before anything reaches the desk, held or switched off
+    // (every input unknown), and never kept for later; otherwise silent. Each input switched on and its fader put back,
+    // the mute group, the matrix, then the main.
     async initializeConsole(_args, socket) {
       if (state.adminLock && !isAdmin(socket)) return 'adminLocked';
       if (desk.held) return 'consoleHeld';
+      if (!desk.answering) return 'consoleSilent';
       for (const input of INPUTS) {
         desk.on[input.id] = true;
-        if (desk.answering) tell({ console: consoleNow() });
+        tell({ console: consoleNow() });
         await sleep(INPUT_STEP_MS);
       }
       await sleep(MAIN_DELAY_MS);
@@ -601,8 +603,8 @@ export async function startFakeMediaServer(options = {}) {
       for (const socket of io.sockets.sockets.values()) socket.conn.close();
     },
     /**
-     * The room's desk: `answering: false` as one switched off (both inputs read unknown, initializeConsole still not
-     * refused), `held: true` as the server holding part of it for a countdown or a measurement (initializeConsole
+     * The room's desk: `answering: false` as one switched off (both inputs read unknown, initializeConsole refused
+     * consoleSilent), `held: true` as the server holding part of it for a countdown or a measurement (initializeConsole
      * refused consoleHeld), `on: {aux: false}` as a hand at the desk. What changes the reading is told to everyone.
      */
     desk(change = {}) {

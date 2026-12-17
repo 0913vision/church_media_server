@@ -8,6 +8,7 @@ import type { ServerDeps } from '../deps.ts';
 import { runsOn, validate } from '../schedule/Schedule.ts';
 import { isYoutube } from '../tracks/Fetcher.ts';
 import { DeskHeldError } from '../console/DeskHolds.ts';
+import { DeskSilentError } from '../console/MixerConsole.ts';
 import { asVolumeMove } from '../player/volumeMoves.ts';
 import { keyId, publicKeyOf, signedBy } from '../clients/deviceKeys.ts';
 import { log } from '../utils/logger.ts';
@@ -94,6 +95,10 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
           return refuse(RejectReason.ADMIN_LOCKED);
         }
       } catch (error) {
+        if (error instanceof DeskSilentError) {
+          log.warn('command', socket, 'Console input blocked (desk not answering)', { input });
+          return refuse(RejectReason.CONSOLE_SILENT);
+        }
         if (!(error instanceof DeskHeldError)) throw error;
         log.warn('command', socket, 'Console input blocked (desk held)', { input, address: error.address });
         return refuse(RejectReason.CONSOLE_HELD);
@@ -116,6 +121,10 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
           return refuse(RejectReason.ADMIN_LOCKED);
         }
       } catch (error) {
+        if (error instanceof DeskSilentError) {
+          log.warn('command', socket, 'Console initialize blocked (desk not answering)');
+          return refuse(RejectReason.CONSOLE_SILENT);
+        }
         if (!(error instanceof DeskHeldError)) throw error;
         log.warn('command', socket, 'Console initialize blocked (desk held)', { address: error.address });
         return refuse(RejectReason.CONSOLE_HELD);

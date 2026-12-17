@@ -70,6 +70,7 @@ class RejectReason(str, Enum):
     FETCH_FAILED = "fetchFailed"
     FETCH_BUSY = "fetchBusy"
     CONSOLE_HELD = "consoleHeld"
+    CONSOLE_SILENT = "consoleSilent"
     LEVEL_MATCHING = "levelMatching"
     DECK_PLAYING = "deckPlaying"
     DECK_MUTED = "deckMuted"
@@ -819,7 +820,7 @@ class State(TypedDict):
     flow: FlowStatus  # What the server's one flow slot is doing. Always readable: an idle slot says so rather than reading as nothing. Read-only — startFlow and stopFlow change it.
     schedule: list[ScheduleEntry]  # The weekly calendar this server keeps: every flow that may be run, in the order they were written. State rather than a one-shot list, because it is edited while clients are connected. Read-only — saveFlow and deleteFlow move it. It lives here because it is persistent, and because whether a track may be deleted depends on whether a flow still names it, which only whoever holds both can answer.
     clockOffsetSec: float  # How far ahead of standard time the church clock runs, in seconds, kept to the millisecond — a correction set by pressing a key on the wall clock's flip is rarely a whole second. Negative means behind. Every instant on this wire is read against it, so writing it moves the whole schedule. Refused with adminLocked while the gate is held: a flow holds the gate for its whole run, which makes it impossible to move the clock out from under music that is already playing. Survives restarts.
-    console: list[ConsoleInput]  # The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face.
+    console: list[ConsoleInput]  # The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face. Every input unknown means the desk is not answering — switched off or out of reach — and enableConsoleInput and initializeConsole are refused with consoleSilent then.
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
@@ -847,7 +848,7 @@ class StatePatch(TypedDict, total=False):
     flow: FlowStatus  # What the server's one flow slot is doing. Always readable: an idle slot says so rather than reading as nothing. Read-only — startFlow and stopFlow change it.
     schedule: list[ScheduleEntry]  # The weekly calendar this server keeps: every flow that may be run, in the order they were written. State rather than a one-shot list, because it is edited while clients are connected. Read-only — saveFlow and deleteFlow move it. It lives here because it is persistent, and because whether a track may be deleted depends on whether a flow still names it, which only whoever holds both can answer.
     clockOffsetSec: float  # How far ahead of standard time the church clock runs, in seconds, kept to the millisecond — a correction set by pressing a key on the wall clock's flip is rarely a whole second. Negative means behind. Every instant on this wire is read against it, so writing it moves the whole schedule. Refused with adminLocked while the gate is held: a flow holds the gate for its whole run, which makes it impossible to move the clock out from under music that is already playing. Survives restarts.
-    console: list[ConsoleInput]  # The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face.
+    console: list[ConsoleInput]  # The inputs this server drives, in the order to show them, each with what the mixing desk itself reports for it. Read-only: enableConsoleInput changes the desk, and the desk's next answer changes this. Each starts unknown and falls back to unknown when the desk stops answering, so a dead console never wears a live face. Every input unknown means the desk is not answering — switched off or out of reach — and enableConsoleInput and initializeConsole are refused with consoleSilent then.
     deskUse: DeskUse  # What the server holds on the X32 for itself (a countdown, a level measurement, or putting back what one left after a restart), what anyone moved there meanwhile, and the notes it keeps of moves it put back. Read-only: the countdown and the level measurement set it, and dismissDeskNote sets a note aside.
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
@@ -876,7 +877,11 @@ class EnableConsoleInputArgs(TypedDict):
     protected state. It reports nothing back, so there is no attribute to
     read. Refused with consoleHeld while the server has set part of the desk
     aside and this input is in it: the server puts it back itself when it is
-    done, and the input can be switched on again then.
+    done, and the input can be switched on again then. Refused with
+    consoleSilent, before anything is sent, while the desk is not answering —
+    every input in the console attribute reads unknown, the same test a screen
+    shows it by. Nothing is kept for later: a desk switched on again is not
+    changed by a press it missed.
     """
     input: str  # An id from the console attribute
 
@@ -892,7 +897,10 @@ class InitializeConsoleArgs(TypedDict):
     hundred milliseconds to finish, so a client should not expect the reading
     to have changed by the time the call returns. Refused with consoleHeld,
     before anything is sent, while the server has set aside any part of the
-    desk it would write.
+    desk it would write, and then with consoleSilent while the desk is not
+    answering (every input reads unknown), as enableConsoleInput is. Nothing
+    is kept for later: a desk switched on again is not changed by a press it
+    missed.
     """
     pass
 

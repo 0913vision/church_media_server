@@ -30,11 +30,12 @@ const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** What a server under test needs done by hand: a person granting the key in the 기기 tab, and a calendar entry. */
+/** What a server under test needs done by hand: a person granting the key in the 기기 tab, a calendar entry, the X32's power. */
 interface Target {
   url: string;
   grant(id: string): Promise<void>;
   schedule(entry: ScheduleEntry): Promise<void>;
+  power(on: boolean): Promise<void>;
 }
 
 /**
@@ -215,6 +216,14 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
     key.write('song', first);
     await key.until(() => key.state.song === first);
 
+    // x32 초기화 with the X32 switched off: refused before anything is sent, and nothing kept for when it is back on.
+    await target.power(false);
+    await key.until(() => consoleReading(key.state.console) === 'aux:unknown mic:unknown');
+    key.invoke('initializeConsole');
+    await key.until(() => key.trace.includes('rejected initializeConsole consoleSilent'));
+    await target.power(true);
+    await key.until(() => consoleReading(key.state.console) === 'aux:off mic:off');
+
     // x32 초기화: open to anyone the gate lets through; only the desk's answers come back, never an acknowledgement.
     key.invoke('initializeConsole');
     await key.until(() => consoleReading(key.state.console) === 'aux:on mic:on');
@@ -265,6 +274,7 @@ function expected([first, second]: SongLevel[]): string[] {
     '→ playback', 'audioLock true',
     '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false', 'playback paused',
     ...chosen(second!), ...chosen(first!),
+    'console aux:unknown mic:unknown', '→ initializeConsole', 'rejected initializeConsole consoleSilent', 'console aux:off mic:off',
     '→ initializeConsole', 'console aux:on mic:off', 'console aux:on mic:on',
     '→ startScheduledFlow', 'rejected startScheduledFlow unknownFlow',
     '→ stopFlow', 'rejected stopFlow noFlow',
@@ -307,6 +317,10 @@ describe('The fake media server against the real one', () => {
           admin.invoke('saveFlow', { flow: entry });
           await saved;
         },
+        async power(on) {
+          const res = await fetch(`${admin.url}/mock/power`, { method: 'POST', body: JSON.stringify({ on }) });
+          assert.equal(res.status, 204);
+        },
       }, keys);
       assert.deepEqual(trace, EXPECTED);
     } finally {
@@ -331,6 +345,9 @@ describe('The fake media server against the real one', () => {
         },
         async schedule(entry) {
           fake.set({ schedule: [entry] });
+        },
+        async power(on) {
+          fake.desk({ answering: on });
         },
       });
       assert.deepEqual(trace, EXPECTED);
@@ -414,13 +431,11 @@ describe('The fake media server against the real one', () => {
       key.invoke('initializeConsole');
       await key.until(() => key.trace.includes('rejected initializeConsole consoleHeld'));
 
-      fake.desk({ held: false, answering: false });
-      await key.until(() => consoleReading(key.state.console) === 'aux:unknown mic:unknown');
+      // Note(yoochan.kim): held comes before switched off, as on the server.
+      fake.desk({ answering: false });
       key.invoke('initializeConsole');
-      await pause(800);
-      assert.equal(key.trace.filter((line) => line.startsWith('rejected initializeConsole')).length, 1, 'a desk switched off is not a refusal');
-      fake.desk({ answering: true });
-      await key.until(() => consoleReading(key.state.console) === 'aux:on mic:on');
+      await key.until(() => key.trace.filter((line) => line === 'rejected initializeConsole consoleHeld').length === 2);
+      fake.desk({ held: false, answering: true });
 
       key.invoke('startScheduledFlow', { id: 'music-now' });
       await key.until(() => (key.state.flow as { phase: string }).phase === 'playing');

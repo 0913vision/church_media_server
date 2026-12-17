@@ -70,6 +70,18 @@ export function createMockView(mock: MockConsole): (req: IncomingMessage, res: S
       return true;
     }
 
+    if (req.method === 'POST' && path === '/mock/power') {
+      void readBody(req).then((body) => {
+        if (typeof body?.on !== 'boolean') {
+          res.writeHead(400).end();
+          return;
+        }
+        mock.power(body.on);
+        res.writeHead(204).end();
+      });
+      return true;
+    }
+
     if (req.method === 'POST' && path === '/mock/set') {
       void readBody(req).then((body) => {
         const address = typeof body?.address === 'string' ? body.address : null;
