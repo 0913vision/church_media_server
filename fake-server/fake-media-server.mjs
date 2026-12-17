@@ -181,12 +181,7 @@ export async function startFakeMediaServer(options = {}) {
     Object.assign(state, patch);
     if (!silent && !closed) io.emit('state', patch);
   };
-  /** As on the server, a read during a run's music says its track is on the deck, though no patch ever told it. */
-  const fullState = (socket) => ({
-    ...structuredClone(state),
-    ...(run?.deckHeld && run.trackId ? { deck: { source: 'track', id: run.trackId } } : {}),
-    isAdmin: socket.data.admin === true,
-  });
+  const fullState = (socket) => ({ ...structuredClone(state), isAdmin: socket.data.admin === true });
   const isAdmin = (socket) => socket.data.admin === true;
 
   function device(id, name, hasKey) {
@@ -290,28 +285,32 @@ export async function startFakeMediaServer(options = {}) {
           at(new Date(Math.max(start, begins)), () => {
             if (!current.deckHeld) stopMove();
             current.deckHeld = true;
-            current.trackId = track.id;
             current.playing = { title: track.title, index: index + 1, total: music.tracks.length };
-            tell({ playback: 'playing', volume: track.volume, flow: status() });
+            // As on the server: each track told as the deck as it starts.
+            tell({ playback: 'playing', volume: track.volume, deck: { source: 'track', id: track.id }, flow: status() });
           });
         }
         start = end;
       });
       at(music.endsAt, () => {
         current.deckHeld = false;
-        current.trackId = undefined;
         current.playing = undefined;
-        tell({ playback: 'paused', volume: current.restoreVolume, flow: status() });
+        tell({ ...givenBack(current), flow: status() });
       });
     }
     at(plan.closesAt, () => finish());
+  }
+
+  /** The deck a run gives back: its song paused at the level it was handed, told as the deck again. */
+  function givenBack(ending) {
+    return { playback: 'paused', volume: ending.restoreVolume, song: state.song, deck: { source: 'song' } };
   }
 
   function finish() {
     if (!run) return;
     const ending = run;
     ending.timers.forEach(clearTimeout);
-    if (ending.deckHeld) tell({ playback: 'paused', volume: ending.restoreVolume });
+    if (ending.deckHeld) tell(givenBack(ending));
     run = undefined;
     if (ending.lockEngaged) tell({ adminLock: false });
     tell({ flow: status() });

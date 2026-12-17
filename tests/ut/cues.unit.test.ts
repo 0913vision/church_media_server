@@ -111,11 +111,15 @@ function rig(library: TrackLibrary = LIBRARY) {
     () => 50,
     () => {},
   );
-  // Note(yoochan.kim): what every screen was told of the run, and when.
+  // Note(yoochan.kim): what every screen was told of the run, and when, and the deck as it was told.
   const told: { at: number; flow: string }[] = [];
+  const decks: string[] = [];
   const notifier = new Proxy({}, {
     get: (_, key) => key === 'state'
-      ? (patch: StatePatch) => { if (patch.flow) told.push({ at: Date.now(), flow: shown(patch.flow) }); }
+      ? (patch: StatePatch) => {
+        if (patch.flow) told.push({ at: Date.now(), flow: shown(patch.flow) });
+        if (patch.deck) decks.push(patch.deck.source === 'track' ? `track ${patch.deck.id}` : 'song');
+      }
       : () => {},
   }) as unknown as Notifier;
   const locks = new m.LockCoordinator(notifier);
@@ -126,7 +130,7 @@ function rig(library: TrackLibrary = LIBRARY) {
   const runner = new m.FlowRunner(
     player, library, locks, notifier, clock, mixer, [...m.BAND_ONLY.BLOCK, ...m.BAND_ONLY.OPEN], TIMING,
   );
-  return { mpv, player, locks, runner, desk, holds, clock, told };
+  return { mpv, player, locks, runner, desk, holds, clock, told, decks };
 }
 
 const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -155,7 +159,7 @@ const countdownPlan = (lock: { at: Date; until: Date }, cues: { track: LibraryEn
 
 describe('A run\'s countdown', () => {
   test('each clip goes on the deck as soon as the step before is done, paused, and starts on its second', async () => {
-    const { mpv, runner, told } = rig();
+    const { mpv, runner, told, decks } = rig();
     const t0 = Date.now();
     const plan = countdownPlan({ at: new Date(t0 - 1000), until: new Date(t0 + 2600) }, [
       { track: entry('min', 0.5, 40), at: new Date(t0 + 700) },
@@ -190,6 +194,7 @@ describe('A run\'s countdown', () => {
     const back = mpv.when('loadfile /audio/calm.mp3', loadCount);
     near(back === undefined ? undefined : back - t0, 2000, 'the song came back once the last cue ended');
     assert.deepEqual(deck, { 100: false, 1250: true, 2300: false });
+    assert.deepEqual(decks, ['track min', 'track count', 'song'], 'each clip told as the deck as it starts, and the song after');
   });
 
   test('a flow cannot be started inside its countdown\'s block, and nothing happens', () => {

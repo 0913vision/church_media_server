@@ -183,8 +183,10 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 - **Then:** at once `state {flow: {phase: 'waiting', id, name, startsAt}}`. At `lock.at` (at once, if pressed after
   it): `{adminLock: true}` and `{flow: {phase: 'holding', id, name, unlockAt, deckHeld: false}}`. With music:
   `{flow: {phase: 'playing', id, name, track: {title, index, total}, endsAt}}` while it sounds, with `playback` and
-  `volume` following the run's tracks, and `holding` with `deckHeld: true` in the quiet between a run's sounds. At its
-  end: `{adminLock: false}` and `{flow: {phase: 'idle'}}`; the deck goes back to the song and level it had.
+  `volume` following the run's tracks and `deck` naming each as it starts (`{source: 'track', id}`), and `holding`
+  with `deckHeld: true` in the quiet between a run's sounds. When it gives the deck back: `playback`, `volume`, `song`
+  and `deck: {source: 'song'}` in one patch, the song and level it had. At its end: `{adminLock: false}` and
+  `{flow: {phase: 'idle'}}`.
 - **Refused:** `notAdmin`, `invalidValue` (no id), `unknownFlow`, `windowPassed` (not one of its weekdays today, or
   today's window has closed), `flowActive` (any run already in flight, an auto-started one included),
   `countdownUnderway`. A saved entry is checked when it is saved, so `unknownTrack`, `musicOutsideLock`,
@@ -200,10 +202,9 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 - **The song a key is for:** `song` is the panel's song, one of `ready.songs` (`'calm'` 피아노 찬송가 and `'fervent'`
   통성기도 on the Pi). Match by id: a panel song cannot be renamed over the protocol. It is on the deck when `deck` is
   `{source: 'song'}`; `{source: 'track', id}` is a library track an admin put on, which a move or a play acts on just
-  the same. **A run's own track is never told as `deck`:** while a run holds the deck (`flow` `playing`, or
-  `holding` with `deckHeld`), `deck` stays as last told, and only a `read` then reports the run's track, with nothing
-  telling it back afterwards. So a key for one song checks `deck.source === 'song' && song === id` and that no run
-  holds the deck.
+  the same, or a run's own track, told as each starts. A run holds the deck a moment before its first sound (taking
+  it, fading a person's song out, loading the first track: `deckHeld` is told then, `deck` only as it sounds). So a
+  key for one song checks `deck.source === 'song' && song === id` and that no run holds the deck.
 - **x32 초기화** (the app's own, a two-finger hold and [네]): `invoke {command: 'initializeConsole', args: {}}`, open to
   anyone the gate lets through. It switches on 음악 재생기 (aux in 5) and 목사님 마이크 (ch 1 and 2) and puts their
   faders back (0, −2.5 and +3.5 dB), releases mute group 1, sets matrix 1 to −9 dB and on, then 500 ms later the main
@@ -226,7 +227,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 | `playback` | `'playing'` or `'paused'` |
 | `volume` | The level sounding now, 0 to 100 on the X32 fader's shape (100 = 0 dB, 70 = −9, 50 = −20). During a run, the run's level |
 | `mute` | `'muted'` or `'unmuted'` |
-| `song`, `deck` | The panel's song, and whether it is what is on the deck (above: a run's track is not told) |
+| `song`, `deck` | The panel's song, and what is on the deck: that song, a library track, or a run's track |
 | `console` | 음악 재생기 and 목사님 마이크 as the X32 last answered, or `unknown` while it does not. Every input `unknown`: x32 초기화 would be `consoleSilent` |
 | `audioLock` | A fade or a move under way: keys 1 to 3 would be `deviceBusy`. After key 2 or 3, its `false` is the move landing |
 | `flow.phase` | 자동진행: `'idle'` is off; `'waiting'`, `'holding'`, `'playing'` are on, `flow.id` saying which entry. `playing`, or `holding` with `deckHeld`, means keys 1 to 3 are refused |
@@ -279,5 +280,3 @@ are not listed in its `ready`.
 2. **Keys 2 and 3 on a muted deck** play without sound. Whether they unmute is the user's to say.
 3. **No acknowledgement.** A key that wants to show "done" compares the state it expected; see §4. For keys 2 and 3,
    `{audioLock: false}` after the press is the move's end.
-4. **A run's track is not told as `deck`** (§5): a connected client keeps the deck it was last told through a run,
-   and one that reads during a run's music is left with the run's track afterwards. Judge a run by `flow`.

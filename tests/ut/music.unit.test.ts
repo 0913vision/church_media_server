@@ -1,6 +1,7 @@
 import { test, describe, before } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { MuteState, PlaybackState } from '../../server/protocol.ts';
+import type { StatePatch } from '../../server/protocol.ts';
 import type MpvClient from '../../server/hardware/MpvClient.ts';
 import type Notifier from '../../server/notify/Notifier.ts';
 import type TrackLibrary from '../../server/tracks/TrackLibrary.ts';
@@ -113,14 +114,20 @@ function rig(runsOn = true, lengths = new Map([A, B, C].map((track) => [track.fi
     () => 50,
     () => {},
   );
-  const notifier = new Proxy({}, { get: () => () => {} }) as unknown as Notifier;
+  // Note(yoochan.kim): the deck as every screen was told it, "track a" or "song".
+  const decks: string[] = [];
+  const notifier = new Proxy({}, {
+    get: (_, key) => key === 'state'
+      ? (patch: StatePatch) => { if (patch.deck) decks.push(patch.deck.source === 'track' ? `track ${patch.deck.id}` : 'song'); }
+      : () => {},
+  }) as unknown as Notifier;
   const locks = new m.LockCoordinator(notifier);
   const desk = new m.MockConsole();
   const holds = new m.DeskHolds(desk, { CONFIRM_ATTEMPTS: 2, CONFIRM_GAP_MS: 5, RESTORE_RETRY_MS: 20 }, () => {}, [], testWatch());
   const runner = new m.FlowRunner(
     player, {} as unknown as TrackLibrary, locks, notifier, new m.Clock(0), new m.MixerConsole(desk, holds), [], TIMING,
   );
-  return { mpv, player, runner, locks };
+  return { mpv, player, runner, locks, decks };
 }
 
 const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -136,7 +143,7 @@ const level = (track: LibraryEntry): string => `volume=${mpvVolumeFromDb(dbFromL
 
 describe('A run\'s music', () => {
   test('the first track goes on the deck paused ahead and starts by an unpause; each next is queued and run on into, never loaded', async () => {
-    const { mpv, runner } = rig();
+    const { mpv, runner, decks } = rig();
     const t0 = Date.now();
     assert.deepEqual(runner.startPlan(music(t0, -500, 500)), { ok: true });
     await settle(2300);
@@ -161,6 +168,8 @@ describe('A run\'s music', () => {
     near(back === undefined ? undefined : back - t0, 2000, 'the song came back as the music ended');
     // Note(yoochan.kim): the song coming back is sought to where it was; the run's own tracks never are.
     assert.ok(!mpv.calls.some((entryCall) => entryCall.call.startsWith('playback-time=') && entryCall.at < back!), 'nothing of the run sought');
+    // Note(yoochan.kim): a screen that read the deck mid-run is told each track and the song again, never left on a track.
+    assert.deepEqual(decks, ['track a', 'track b', 'track c', 'song']);
   });
 
   test('a track whose file ends before its length runs on early, and the next takes its level as it comes on', async () => {

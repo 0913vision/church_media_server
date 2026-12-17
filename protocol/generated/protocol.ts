@@ -815,8 +815,10 @@ export const ATTRIBUTES = {
    */
   levelMatch: { access: 'ro' },
   /**
-   * What is on the deck: the panel's own song, or a library track an admin put on.
-   * Read-only — song and playTrack are what move it.
+   * What is on the deck: the panel's own song, a library track an admin put on, or a
+   * run's own track — its music or a countdown notice, told as each one starts, and
+   * the song again when the run gives the deck back. Read-only — song and playTrack
+   * are what move it, besides a run.
    */
   deck: { access: 'ro' },
   /**
@@ -1290,8 +1292,10 @@ export interface State {
    */
   levelMatch: LevelMatch;
   /**
-   * What is on the deck: the panel's own song, or a library track an admin put on.
-   * Read-only — song and playTrack are what move it.
+   * What is on the deck: the panel's own song, a library track an admin put on, or a
+   * run's own track — its music or a countdown notice, told as each one starts, and
+   * the song again when the run gives the deck back. Read-only — song and playTrack
+   * are what move it, besides a run.
    */
   deck: DeckSource;
   /**

@@ -406,7 +406,7 @@ describe('The fake media server against the real one', () => {
     }
   });
 
-  test('the fake\'s desk can be held or switched off, and a run\'s track is on the deck only for a read, as on the server', async () => {
+  test('the fake\'s desk can be held or switched off, and a run\'s track is told as the deck and the song again after, as on the server', async () => {
     const keys = deviceKeys();
     const now = new Date();
     const fake = await startFakeMediaServer({
@@ -439,12 +439,10 @@ describe('The fake media server against the real one', () => {
 
       key.invoke('startScheduledFlow', { id: 'music-now' });
       await key.until(() => (key.state.flow as { phase: string }).phase === 'playing');
-      assert.deepEqual(key.state.deck, { source: 'song' }, 'no patch tells the deck');
-      key.socket.emit('read', {});
-      await key.until(() => (key.state.deck as { source: string }).source === 'track');
-      assert.deepEqual(key.state.deck, { source: 'track', id: 'prelude' });
+      assert.deepEqual(key.state.deck, { source: 'track', id: 'prelude' }, 'the run\'s track told as it starts');
       key.invoke('stopFlow');
       await key.until(() => (key.state.flow as { phase: string }).phase === 'idle');
+      assert.deepEqual(key.state.deck, { source: 'song' }, 'and the song told again as the run gives the deck back');
     } finally {
       key.socket.disconnect();
       await fake.close();

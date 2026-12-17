@@ -448,7 +448,9 @@ class FlowRunner {
       title: cue.track.title,
       lag: `${((this.clock.now().getTime() - cue.at.getTime()) / 1000).toFixed(2)}s`,
     });
-    this.notifier.state({ playback: this.player.getState(), volume: this.player.getVolume(), flow: this.status() });
+    this.notifier.state({
+      playback: this.player.getState(), volume: this.player.getVolume(), deck: this.player.getDeck(), flow: this.status(),
+    });
 
     await this.sleepUntil(endsAt);
     if (this.active) {
@@ -557,7 +559,10 @@ class FlowRunner {
       lag: `${lagSec.toFixed(2)}s`,
       level: track.volume,
     });
-    this.notifier.state({ playback: this.player.getState(), volume: this.player.getVolume(), flow: this.status() });
+    // Note(yoochan.kim): the deck told with each sound, so a screen that read it mid-run is not left with a track (the user, 2026-12-17).
+    this.notifier.state({
+      playback: this.player.getState(), volume: this.player.getVolume(), deck: this.player.getDeck(), flow: this.status(),
+    });
   }
 
   private async cleanup(): Promise<void> {
@@ -627,6 +632,7 @@ class FlowRunner {
       playback: this.player.getState(),
       volume: this.player.getVolume(),
       song: this.player.getCurrentSong(),
+      deck: this.player.getDeck(),
     });
   }
 
