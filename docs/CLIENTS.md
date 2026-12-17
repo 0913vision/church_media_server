@@ -279,12 +279,5 @@ are not listed in its `ready`.
 2. **Keys 2 and 3 on a muted deck** play without sound. Whether they unmute is the user's to say.
 3. **No acknowledgement.** A key that wants to show "done" compares the state it expected; see §4. For keys 2 and 3,
    `{audioLock: false}` after the press is the move's end.
-4. **Changed 2026-12-17 (the user):** a volume move holds the deck until it lands, as a fade does. Before, key 1
-   during a rising move stopped the move and faded out; now it is refused with `deviceBusy` until the move has
-   landed. A move to the level already playing now sends `audioLock` true and false. On the Pi since 2026-12-17
-   06:18.
-5. **Changed 2026-12-17 (the user):** x32 초기화 with the X32 switched off is refused with `consoleSilent` (§5);
-   before, it was sent into nothing and not refused. Not on the Pi yet.
-6. **A run's track is not told as `deck`** (§5): a connected client keeps the deck it was last told through a run,
-   and one that reads during a run's music is left with the run's track afterwards. A server question, put to the
-   user; until it is settled, judge a run by `flow`.
+4. **A run's track is not told as `deck`** (§5): a connected client keeps the deck it was last told through a run,
+   and one that reads during a run's music is left with the run's track afterwards. Judge a run by `flow`.
