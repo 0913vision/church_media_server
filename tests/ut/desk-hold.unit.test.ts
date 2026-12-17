@@ -71,6 +71,7 @@ class FakeDesk implements ConsoleDevice {
   }
 
   async enable(): Promise<void> {}
+  async setLevel(): Promise<void> {}
   async initialize(): Promise<void> {}
   read(): [] { return []; }
   onChange(): void {}

@@ -23,7 +23,8 @@ describe('Mock desk', () => {
 
     for (const input of CONSOLE_CONFIG.INPUTS) {
       for (const channel of input.CHANNELS) {
-        assert.ok(addresses.includes(channel.ON_ADDRESS), `${channel.ON_ADDRESS} was never sent`);
+        const sent = addresses.includes(channel.ON_ADDRESS) || addresses.includes(channel.FADER_ADDRESS);
+        assert.equal(sent, input.AT_SERVICE_START, `${channel.ON_ADDRESS} ${sent ? 'was' : 'was never'} sent`);
       }
     }
     assert.ok(addresses.indexOf(MUTE_GROUP_ADDRESS) < addresses.indexOf(MATRIX.ADDRESS));
@@ -74,7 +75,9 @@ describe('Mock desk', () => {
     const beforeRun = desk.snapshot().journal.length;
     await desk.initialize();
     const sent = desk.snapshot().journal.length - beforeRun;
-    const channels = CONSOLE_CONFIG.INPUTS.reduce((count, input) => count + input.CHANNELS.length, 0);
+    const channels = CONSOLE_CONFIG.INPUTS
+      .filter((input) => input.AT_SERVICE_START)
+      .reduce((count, input) => count + input.CHANNELS.length, 0);
     // Note(yoochan.kim): every channel on and levelled, the mute group, then each master levelled and opened.
     assert.equal(sent, channels * 2 + 5, 'every step of a run is its own line');
   });

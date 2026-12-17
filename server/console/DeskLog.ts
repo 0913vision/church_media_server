@@ -47,8 +47,10 @@ export type DeskRecordLine =
 
 type Change = Extract<DeskRecordLine, { address: string }>;
 
-/** A hand's drag still moving: written once it rests, or before any other line. */
+/** A drag still moving, a hand's or a screen's through the server: written once it rests, or before any other line. */
 interface Fold {
+  readonly by: 'desk' | 'level';
+  readonly client: string | undefined;
   readonly address: string;
   readonly from: DeskValue | undefined;
   to: DeskValue;
@@ -115,7 +117,7 @@ class DeskLog {
     if (before === undefined ? asked : sameValue(before, value)) return;
 
     if (value.type === 'f') {
-      this.fold(address, before, value, now);
+      this.fold('desk', undefined, address, before, value, now);
       return;
     }
     const at = new Date(now);
@@ -131,6 +133,10 @@ class DeskLog {
     if (before !== undefined && sameValue(before, value)) return;
 
     const actor = currentActor();
+    if (actor?.by === 'level' && value.type === 'f') {
+      this.fold('level', actor.client, address, before, value, now);
+      return;
+    }
     const at = new Date(now);
     const line = this.change(actor?.by ?? 'server', address, before, value, at);
     const extra = actor === undefined ? {} : 'client' in actor ? { client: actor.client } : actor.restore ? { restore: true as const } : {};
@@ -148,9 +154,9 @@ class DeskLog {
     this.write({ at: timestamp(at), by: 'state', answering }, at);
   }
 
-  private fold(address: string, before: DeskValue | undefined, value: DeskValue, now: number): void {
+  private fold(by: Fold['by'], client: string | undefined, address: string, before: DeskValue | undefined, value: DeskValue, now: number): void {
     const open = this.folds.get(address);
-    if (open && now - open.lastAt <= this.timing.FOLD_QUIET_MS) {
+    if (open && open.by === by && open.client === client && now - open.lastAt <= this.timing.FOLD_QUIET_MS) {
       open.to = value;
       open.lastAt = now;
       open.timer.refresh();
@@ -159,16 +165,19 @@ class DeskLog {
     if (open) this.close(open);
     const timer = setTimeout(() => this.close(this.folds.get(address)!), this.timing.FOLD_QUIET_MS);
     timer.unref();
-    this.folds.set(address, { address, from: before, to: value, startAt: now, lastAt: now, timer });
+    this.folds.set(address, { by, client, address, from: before, to: value, startAt: now, lastAt: now, timer });
   }
 
   /** Writes a drag as one line, stamped with its last step, as the log writes a volume drag. */
   private close(fold: Fold): void {
     clearTimeout(fold.timer);
     this.folds.delete(fold.address);
+    // Note(yoochan.kim): a drag that came to rest where it began changed nothing on the desk.
+    if (fold.from !== undefined && sameValue(fold.from, fold.to)) return;
     const overMs = fold.lastAt - fold.startAt;
-    const line = this.change('desk', fold.address, fold.from, fold.to, new Date(fold.lastAt));
-    this.append(overMs > 0 ? { ...line, overMs } : line, new Date(fold.lastAt));
+    const line = this.change(fold.by, fold.address, fold.from, fold.to, new Date(fold.lastAt));
+    const client = fold.client === undefined ? {} : { client: fold.client };
+    this.append({ ...line, ...client, ...(overMs > 0 ? { overMs } : {}) }, new Date(fold.lastAt));
   }
 
   private change(by: Change['by'], address: string, before: DeskValue | undefined, value: DeskValue, at: Date): Change {

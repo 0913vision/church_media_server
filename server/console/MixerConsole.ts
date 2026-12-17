@@ -18,7 +18,7 @@ function inputAddresses(inputId: string): string[] {
 }
 
 const INITIALIZE_ADDRESSES = [
-  ...CONSOLE_CONFIG.INPUTS.flatMap((input) => inputAddresses(input.ID)),
+  ...CONSOLE_CONFIG.INPUTS.filter((input) => input.AT_SERVICE_START).flatMap((input) => inputAddresses(input.ID)),
   MUTE_GROUP_ADDRESS,
   MATRIX.ADDRESS,
   MATRIX.ON_ADDRESS,
@@ -50,6 +50,21 @@ class MixerConsole {
     } catch (error) {
       if (!refused(error)) {
         log.error('mixerConsole', null, 'Error enabling console input', { input: inputId, error: errorMessage(error) });
+      }
+      throw error;
+    }
+  }
+
+  /** An adjustable input's faders to a level, refused as enable is. client is who moved it. */
+  async setLevel(inputId: string, db: number, client: string): Promise<void> {
+    const input = CONSOLE_CONFIG.INPUTS.find((candidate) => candidate.ID === inputId);
+    const faders = (input?.CHANNELS ?? []).map((channel) => channel.FADER_ADDRESS);
+    const write = (): Promise<void> => actingAs({ by: 'level', client }, () => this.console.setLevel(inputId, db));
+    try {
+      await this.holds.writing(faders, () => this.whenAnswering(write));
+    } catch (error) {
+      if (!refused(error)) {
+        log.error('mixerConsole', null, 'Error setting a console input level', { input: inputId, db, error: errorMessage(error) });
       }
       throw error;
     }
@@ -100,6 +115,11 @@ class MixerConsole {
 
   has(inputId: unknown): inputId is string {
     return typeof inputId === 'string' && this.read().some((input) => input.id === inputId);
+  }
+
+  /** Whether a person may set this input's level. */
+  adjustable(inputId: unknown): inputId is string {
+    return typeof inputId === 'string' && this.read().some((input) => input.id === inputId && input.adjustable);
   }
 
   read(): ConsoleInput[] {

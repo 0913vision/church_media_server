@@ -196,9 +196,18 @@ class MockConsole implements ConsoleDevice {
     log.info('mockConsole', null, 'Console input enabled', { input: input.ID });
   }
 
+  async setLevel(inputId: string, db: number): Promise<void> {
+    const input = INPUTS.find((candidate) => candidate.ID === inputId);
+    if (!input) throw new Error(`No console input '${inputId}'`);
+
+    const first = input.CHANNELS[0]!.FADER_DB;
+    for (const channel of input.CHANNELS) this.write(channel.FADER_ADDRESS, faderFromDb(db + channel.FADER_DB - first), 'server');
+    this.announce();
+  }
+
   async initialize(): Promise<void> {
     log.info('mockConsole', null, 'Initializing console');
-    for (const input of INPUTS) await this.enable(input.ID);
+    for (const input of INPUTS.filter((candidate) => candidate.AT_SERVICE_START)) await this.enable(input.ID);
 
     this.write(MUTE_GROUP_ADDRESS, MUTE_GROUP_RELEASED, 'server');
     // Note(yoochan.kim): level first, then open — the same order X32Console sends in.
@@ -225,7 +234,7 @@ class MockConsole implements ConsoleDevice {
         on: this.wire.get(first.ON_ADDRESS) === UNMUTE,
         db: dbFromFader(level),
       };
-      return { id: input.ID, label: input.LABEL, nominalDb: first.FADER_DB, strips: stripsOf(input), state };
+      return { id: input.ID, label: input.LABEL, nominalDb: first.FADER_DB, strips: stripsOf(input), adjustable: input.ADJUSTABLE, state };
     });
   }
 

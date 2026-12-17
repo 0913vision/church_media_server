@@ -133,6 +133,35 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
     },
   },
 
+  setConsoleInputLevel: {
+    async run(args, deps, socket) {
+      const { input, db } = argsObject(args);
+      if (!deps.mixerConsole.adjustable(input)) return refuse(RejectReason.INVALID_VALUE);
+      if (typeof db !== 'number' || !Number.isFinite(db) || db < -90 || db > 10) return refuse(RejectReason.INVALID_VALUE);
+
+      // Note(yoochan.kim): gated like enableConsoleInput: the admin gate only, no audio lock.
+      const isAdmin = deps.adminSessionManager.isAdminSocket(socket);
+      try {
+        const allowed = await deps.lockCoordinator.withAdminGate(isAdmin, async () => {
+          await deps.mixerConsole.setLevel(input, db, socket.data.client ?? 'unknown');
+        });
+        if (!allowed) {
+          log.warn('command', socket, 'Console level blocked (admin lock)', { input });
+          return refuse(RejectReason.ADMIN_LOCKED);
+        }
+      } catch (error) {
+        if (error instanceof DeskSilentError) {
+          log.warn('command', socket, 'Console level blocked (desk not answering)', { input });
+          return refuse(RejectReason.CONSOLE_SILENT);
+        }
+        if (!(error instanceof DeskHeldError)) throw error;
+        log.warn('command', socket, 'Console level blocked (desk held)', { input, address: error.address });
+        return refuse(RejectReason.CONSOLE_HELD);
+      }
+      return DONE;
+    },
+  },
+
   startFlow: {
     // Note(yoochan.kim): the whole plan arrives with the call, and none of it is kept once the run is over.
     async run(args, deps) {

@@ -225,7 +225,13 @@ const registerInvoke = (socket: ServerSocket, deps: ServerDeps): void => {
         return;
       }
 
-      log.info('invoke', socket, 'Command', { ...who(socket), command, args: brief(parsed?.args) });
+      // Note(yoochan.kim): a fader dragged on a screen is one line, as a volume drag is.
+      const args = parsed?.args as { input?: unknown; db?: unknown } | undefined;
+      if (command === 'setConsoleInputLevel') {
+        log.drag(`${socket.id}:${command}:${String(args?.input)}`, 'invoke', socket, 'Command', args?.db, { ...who(socket), command, input: args?.input });
+      } else {
+        log.info('invoke', socket, 'Command', { ...who(socket), command, args: brief(parsed?.args) });
+      }
       const outcome = await spec.run(parsed?.args, deps, socket);
       if (!outcome.ok) {
         refuse(outcome.reason);

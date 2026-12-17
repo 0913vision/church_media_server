@@ -45,6 +45,6 @@ describe('Desk settings named as the X32 names them', () => {
 
   test('the strips each input on the X32 tab drives, so it can be marked while one is held', () => {
     const strips = Object.fromEntries(CONSOLE_CONFIG.INPUTS.map((input) => [input.ID, stripsOf(input)]));
-    assert.deepEqual(strips, { aux: ['Aux 5'], mic: ['Ch 1', 'Ch 2'] });
+    assert.deepEqual(strips, { aux: ['Aux 5'], mic: ['Ch 1', 'Ch 2'], ext: ['Aux 3', 'Aux 4'] });
   });
 });

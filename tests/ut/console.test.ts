@@ -20,6 +20,20 @@ async function mockDesk(path: string, body: object): Promise<void> {
 const silent = (inputs: ConsoleInput[] | undefined): boolean =>
   inputs !== undefined && inputs.every((input) => input.state.kind === 'unknown');
 
+/** The mock desk as its page first sees it, read off the head of its event stream. */
+async function mockSnapshot(): Promise<{ inputs: { id: string; channels: { on: boolean; fader: { db: number } }[] }[] }> {
+  const abort = new AbortController();
+  const res = await fetch(`http://localhost:${TEST_PORT}/mock/events`, { signal: abort.signal });
+  const reader = res.body!.getReader();
+  let text = '';
+  while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+  abort.abort();
+  return JSON.parse(text.slice(text.indexOf('data: ') + 6, text.indexOf('\n\n')));
+}
+
+const EXT = CONSOLE_CONFIG.INPUTS.find((input) => input.ADJUSTABLE)!;
+const AT_START = CONSOLE_CONFIG.INPUTS.filter((input) => input.AT_SERVICE_START).map((input) => input.ID);
+
 describe('Console readback', () => {
   // Note(yoochan.kim): the inputs are the desk's configuration, so a client takes the list and names from here.
   test('the console reports its inputs, named, in order', async () => {
@@ -61,28 +75,64 @@ describe('Console readback', () => {
     }
   });
 
-  // Note(yoochan.kim): the mute group and masters are never read back, so this pins what a client sees: every input on.
-  test('initializing the console leaves every input on', async () => {
+  // Note(yoochan.kim): the mute group and masters are never read back, so this pins what a client sees.
+  test('initializing the console leaves every input a service starts with on, and 외부입력 as it was', async () => {
     const admin = new SocketTestHelper();
     try {
       await admin.open('console-probe');
+      await mockDesk('set', { address: EXT.CHANNELS[0].ON_ADDRESS, value: CONSOLE_CONFIG.OSC_VALUES.MUTE });
 
       const authed = admin.waitForState((patch) => patch.isAdmin !== undefined);
       admin.invoke('authenticate', { password: TEST_ADMIN_PASSWORD });
       await authed;
 
-      const ids = (await admin.read()).console!.map((input) => input.id);
       const allOn = admin.waitForState((patch) =>
-        ids.every((id) => {
+        AT_START.every((id) => {
           const input = patch.console?.find((candidate) => candidate.id === id);
           return input?.state.kind === 'read' && input.state.on;
         }),
       );
       admin.invoke('initializeConsole', {});
-
       await allOn;
+
+      await new Promise((resolve) => setTimeout(resolve, CONSOLE_CONFIG.INITIALIZE.MAIN.DELAY_MS + 200));
+      const ext = (await admin.read()).console!.find((input) => input.id === EXT.ID)!;
+      assert.ok(ext.state.kind === 'read' && !ext.state.on, 'x32 초기화 left 외부입력 alone');
     } finally {
       admin.disconnect();
+    }
+  });
+
+  test('외부입력\'s level is set on both its channels, and an input that is not adjustable is refused', async () => {
+    const sock = new SocketTestHelper();
+    try {
+      await sock.open('console-probe');
+      const inputs = (await sock.read()).console!;
+      assert.deepEqual(inputs.filter((input) => input.adjustable).map((input) => input.id), [EXT.ID]);
+
+      const moved = sock.waitForState((patch) =>
+        patch.console?.some((input) => input.id === EXT.ID && input.state.kind === 'read' && Math.abs(input.state.db + 12) < 0.2) === true,
+      );
+      sock.invoke('setConsoleInputLevel', { input: EXT.ID, db: -12 });
+      await moved;
+      const desk = (await mockSnapshot()).inputs.find((input) => input.id === EXT.ID)!;
+      assert.deepEqual(desk.channels.map((channel) => Math.round(channel.fader.db)), [-12, -12]);
+
+      for (const args of [{ input: 'mic', db: -12 }, { input: EXT.ID, db: 11 }, { input: EXT.ID, db: -91 }, { input: EXT.ID, db: 'loud' }]) {
+        const refused = sock.waitForRejected('setConsoleInputLevel');
+        sock.invoke('setConsoleInputLevel', args);
+        assert.strictEqual(await refused, RejectReason.INVALID_VALUE, JSON.stringify(args));
+      }
+
+      const off = sock.waitForState((patch) => silent(patch.console));
+      await mockDesk('power', { on: false });
+      await off;
+      const notMoved = sock.waitForRejected('setConsoleInputLevel');
+      sock.invoke('setConsoleInputLevel', { input: EXT.ID, db: 0 });
+      assert.strictEqual(await notMoved, RejectReason.CONSOLE_SILENT);
+    } finally {
+      await mockDesk('power', { on: true });
+      sock.disconnect();
     }
   });
 

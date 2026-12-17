@@ -3,7 +3,7 @@ import type { DeskUser } from '../protocol.ts';
 
 /** Who the server is changing the desk for, so the desk's record can say who did what. */
 export type DeskActor =
-  | { readonly by: 'initialize' | 'enable'; readonly client: string }
+  | { readonly by: 'initialize' | 'enable' | 'level'; readonly client: string }
   | { readonly by: DeskUser; readonly restore: boolean };
 
 const current = new AsyncLocalStorage<DeskActor>();

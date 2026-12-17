@@ -15,6 +15,8 @@ export interface ConsoleDevice {
   watchMeters(meter: LevelMeter['kind'], listener: (levels: readonly number[]) => void): () => void;
   /** Switches one input on, by an id from read(). Unknown ids are the caller's bug. */
   enable(inputId: string): Promise<void>;
+  /** Moves one input's faders to a level, each channel at its own distance from the first. Leaves its switch alone. */
+  setLevel(inputId: string, db: number): Promise<void>;
   /** Service-start state (inputs on, mute group released, masters levelled), paced so the main fader comes last. */
   initialize(): Promise<void>;
   /** Every input this server drives, as the desk last answered. Starts unknown; never guesses. */

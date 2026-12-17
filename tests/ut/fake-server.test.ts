@@ -218,15 +218,15 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
 
     // x32 초기화 with the X32 switched off: refused before anything is sent, and nothing kept for when it is back on.
     await target.power(false);
-    await key.until(() => consoleReading(key.state.console) === 'aux:unknown mic:unknown');
+    await key.until(() => consoleReading(key.state.console) === 'aux:unknown mic:unknown ext:unknown');
     key.invoke('initializeConsole');
     await key.until(() => key.trace.includes('rejected initializeConsole consoleSilent'));
     await target.power(true);
-    await key.until(() => consoleReading(key.state.console) === 'aux:off mic:off');
+    await key.until(() => consoleReading(key.state.console) === 'aux:off mic:off ext:off');
 
     // x32 초기화: open to anyone the gate lets through; only the desk's answers come back, never an acknowledgement.
     key.invoke('initializeConsole');
-    await key.until(() => consoleReading(key.state.console) === 'aux:on mic:on');
+    await key.until(() => consoleReading(key.state.console) === 'aux:on mic:on ext:off');
     await pause(700);
 
     // 자동진행 시작: an unknown entry, nothing to stop, then the gate-only entry started and stopped.
@@ -274,8 +274,9 @@ function expected([first, second]: SongLevel[]): string[] {
     '→ playback', 'audioLock true',
     '→ moveVolume', 'rejected moveVolume deviceBusy', 'audioLock false', 'playback paused',
     ...chosen(second!), ...chosen(first!),
-    'console aux:unknown mic:unknown', '→ initializeConsole', 'rejected initializeConsole consoleSilent', 'console aux:off mic:off',
-    '→ initializeConsole', 'console aux:on mic:off', 'console aux:on mic:on',
+    'console aux:unknown mic:unknown ext:unknown', '→ initializeConsole', 'rejected initializeConsole consoleSilent',
+    'console aux:off mic:off ext:off',
+    '→ initializeConsole', 'console aux:on mic:off ext:off', 'console aux:on mic:on ext:off',
     '→ startScheduledFlow', 'rejected startScheduledFlow unknownFlow',
     '→ stopFlow', 'rejected stopFlow noFlow',
     '→ startScheduledFlow', 'flow waiting', 'adminLock true', 'flow holding',

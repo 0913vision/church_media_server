@@ -111,6 +111,7 @@ class X32Console implements ConsoleDevice {
       label: input.LABEL,
       nominalDb: input.CHANNELS[0]!.FADER_DB,
       strips: stripsOf(input),
+      adjustable: input.ADJUSTABLE,
       state: this.readInput(input),
     }));
   }
@@ -253,11 +254,20 @@ class X32Console implements ConsoleDevice {
     this.echoPoll();
   }
 
+  async setLevel(inputId: string, db: number): Promise<void> {
+    const input = INPUTS.find((candidate) => candidate.ID === inputId);
+    if (!input) throw new Error(`No console input '${inputId}'`);
+
+    const first = input.CHANNELS[0]!.FADER_DB;
+    for (const channel of input.CHANNELS) await this.sendOscCommand(channel.FADER_ADDRESS, faderFromDb(db + channel.FADER_DB - first));
+    this.echoPoll();
+  }
+
   async initialize(): Promise<void> {
     const { MUTE_GROUP_ADDRESS, MUTE_GROUP_RELEASED, MATRIX, MAIN } = CONSOLE_CONFIG.INITIALIZE;
 
     const { UNMUTE: OPEN } = CONSOLE_CONFIG.OSC_VALUES;
-    for (const input of INPUTS) await this.enable(input.ID);
+    for (const input of INPUTS.filter((candidate) => candidate.AT_SERVICE_START)) await this.enable(input.ID);
     await this.sendOscCommand(MUTE_GROUP_ADDRESS, MUTE_GROUP_RELEASED);
     // Note(yoochan.kim): level first, then open: a master unmuted at an old level is a room hearing that level.
     await this.sendOscCommand(MATRIX.ADDRESS, faderFromDb(MATRIX.DB));

@@ -73,6 +73,7 @@ class WireDesk implements ConsoleDevice {
   onSend(listener: (address: string, value: DeskValue) => void): void { this.sends.push(listener); }
   watchMeters(): () => void { return () => {}; }
   async enable(): Promise<void> {}
+  async setLevel(): Promise<void> {}
   async initialize(): Promise<void> {}
   read(): [] { return []; }
   onChange(): void {}
@@ -123,6 +124,32 @@ describe('The desk\'s record', () => {
     assert.deepEqual(made, [`desk ${AUX_FADER} 0->-10 (drag)`, `desk ${CH1_ON} ?->true`]);
     const drag = lines(dir).find((line) => line.by === 'desk');
     assert.ok(drag && drag.by !== 'state' && drag.overMs !== undefined && drag.overMs >= 15, JSON.stringify(drag));
+  });
+
+  test('외부입력 dragged on a screen is one line a channel, with who moved it, as a hand\'s drag is', async () => {
+    const dir = folder();
+    const desk = new MockConsole();
+    new DeskLog(desk, dir, RECORD);
+    const mixer = new MixerConsole(desk, new DeskHolds(desk, HOLD, () => {}, [], testWatch()));
+
+    for (const db of [-30, -20, -12]) {
+      await mixer.setLevel('ext', db, '관리자 웹');
+      await settle(10);
+    }
+    await settle(RECORD.FOLD_QUIET_MS * 3);
+
+    assert.deepEqual(changes(dir), [
+      'level /auxin/03/mix/fader ?->-12 (관리자 웹 drag)',
+      'level /auxin/04/mix/fader ?->-12 (관리자 웹 drag)',
+    ]);
+
+    // Note(yoochan.kim): dragged away and back, it is where it was, and the record says nothing.
+    for (const db of [-30, -12]) {
+      await mixer.setLevel('ext', db, '관리자 웹');
+      await settle(10);
+    }
+    await settle(RECORD.FOLD_QUIET_MS * 3);
+    assert.equal(changes(dir).length, 2);
   });
 
   test('the old value read back just after the server sent is not a hand; the same value moved later is', async () => {

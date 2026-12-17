@@ -10,8 +10,8 @@
 //
 // Not modelled: the track library, where a song is (every play fades in, which the server does for its songs and for
 // a track picked up part-way), level measurement, a run's countdown, the fade a run makes taking the deck, and the
-// desk beyond the two inputs the server reports. An attribute or a command this fake does not list in ready is one a
-// client must treat as absent.
+// desk beyond the three inputs the server reports and their switches. An attribute or a command this fake does not
+// list in ready is one a client must treat as absent.
 //
 // In a test:   const fake = await startFakeMediaServer({ schedule: [...] }); ... await fake.close();
 // By hand:     node fake-server/fake-media-server.mjs 3999   (then type help)
@@ -39,10 +39,11 @@ const DEFAULT_TRACKS = [
   { id: 'fervent', title: '통성기도', durationSec: 13_000 },
   { id: 'prelude', title: '예배 전 찬양', durationSec: 60 },
 ];
-/** The inputs the server drives on the room's X32, as its console attribute lists them. */
+/** The inputs the server drives on the room's X32, as its console attribute lists them; atStart is x32 초기화's. */
 const INPUTS = [
-  { id: 'aux', label: '음악 재생기', nominalDb: 0, strips: ['Aux 5'] },
-  { id: 'mic', label: '목사님 마이크', nominalDb: -2.5, strips: ['Ch 1', 'Ch 2'] },
+  { id: 'aux', label: '음악 재생기', nominalDb: 0, strips: ['Aux 5'], adjustable: false, atStart: true },
+  { id: 'mic', label: '목사님 마이크', nominalDb: -2.5, strips: ['Ch 1', 'Ch 2'], adjustable: false, atStart: true },
+  { id: 'ext', label: '외부입력', nominalDb: 0, strips: ['Aux 3', 'Aux 4'], adjustable: true, atStart: false },
 ];
 /** As on the server: the inputs a few tens of ms apart, then the main 500ms after the matrix. */
 const INPUT_STEP_MS = 50;
@@ -123,7 +124,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {{id: string, title: string, durationSec: number}[]} [options.tracks] what a calendar entry's music may name
  * @param {object[]} [options.schedule] the calendar, ScheduleEntry[] as the protocol writes it
  * @param {object} [options.state] attributes to start from instead of the defaults (paused, 50, unmuted, the first
- *   song on the deck, both inputs read off)
+ *   song on the deck, every input read off)
  * @param {number} [options.fadeInMs] how long a play fades in, holding audioLock (the server: 2000)
  * @param {number} [options.fadeOutMs] how long a pause fades out, holding audioLock (the server: 2500)
  * @param {number} [options.pingIntervalMs] how often ping is sent (the server: 30000)
@@ -138,7 +139,7 @@ export async function startFakeMediaServer(options = {}) {
 
   /** The desk: whether it answers, whether the server holds part of it, and each input's switch as it last answered. */
   const desk = { answering: true, held: false, on: Object.fromEntries(INPUTS.map((input) => [input.id, false])) };
-  const consoleNow = () => INPUTS.map((input) => ({
+  const consoleNow = () => INPUTS.map(({ atStart, ...input }) => ({
     ...structuredClone(input),
     state: desk.answering ? { kind: 'read', on: desk.on[input.id], db: input.nominalDb } : { kind: 'unknown' },
   }));
@@ -428,13 +429,13 @@ export async function startFakeMediaServer(options = {}) {
       return null;
     },
     // As on the server: anyone the gate lets through; refused before anything reaches the desk, held or switched off
-    // (every input unknown), and never kept for later; otherwise silent. Each input switched on and its fader put back,
-    // the mute group, the matrix, then the main.
+    // (every input unknown), and never kept for later; otherwise silent. Each input a service starts with switched on
+    // and its fader put back (외부입력 left as it is), the mute group, the matrix, then the main.
     async initializeConsole(_args, socket) {
       if (state.adminLock && !isAdmin(socket)) return 'adminLocked';
       if (desk.held) return 'consoleHeld';
       if (!desk.answering) return 'consoleSilent';
-      for (const input of INPUTS) {
+      for (const input of INPUTS.filter((candidate) => candidate.atStart)) {
         desk.on[input.id] = true;
         tell({ console: consoleNow() });
         await sleep(INPUT_STEP_MS);
@@ -602,7 +603,7 @@ export async function startFakeMediaServer(options = {}) {
       for (const socket of io.sockets.sockets.values()) socket.conn.close();
     },
     /**
-     * The room's desk: `answering: false` as one switched off (both inputs read unknown, initializeConsole refused
+     * The room's desk: `answering: false` as one switched off (every input reads unknown, initializeConsole refused
      * consoleSilent), `held: true` as the server holding part of it for a countdown or a measurement (initializeConsole
      * refused consoleHeld), `on: {aux: false}` as a hand at the desk. What changes the reading is told to everyone.
      */

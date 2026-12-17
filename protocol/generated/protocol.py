@@ -208,6 +208,7 @@ class ConsoleInput(TypedDict):
     label: str  # What to call it on screen, e.g. '목사님 마이크'
     nominalDb: float  # Where this input is meant to sit, in decibels — the level enableConsoleInput puts it back to. Marked on a meter, it shows at a glance that a fader has been moved by hand.
     strips: list[str]  # The X32 strips it drives, named as deskUse names them, so a screen can mark it while the server holds one of them
+    adjustable: bool  # Whether a person may set its level with setConsoleInputLevel. A screen draws a control for the level only where this is true; the others are only switched on, back at nominalDb
     state: ConsoleRead
 
 
@@ -888,21 +889,37 @@ class EnableConsoleInputArgs(TypedDict):
 
 class InitializeConsoleArgs(TypedDict):
     """
-    Put the mixing desk into the state a service starts from: every input on,
-    the mute group released, and the masters at their levels. The steps are
-    ordered and paced by the server, because raising the main before the
-    matrix has come down would let the room hear everything at once. Like
-    enableConsoleInput it takes no audio lock and reports nothing back — the
-    desk's own answers arrive through the console attribute. Takes a few
-    hundred milliseconds to finish, so a client should not expect the reading
-    to have changed by the time the call returns. Refused with consoleHeld,
-    before anything is sent, while the server has set aside any part of the
-    desk it would write, and then with consoleSilent while the desk is not
-    answering (every input reads unknown), as enableConsoleInput is. Nothing
-    is kept for later: a desk switched on again is not changed by a press it
-    missed.
+    Put the mixing desk into the state a service starts from: every input a
+    service starts with on (an input a person sets the level of, such as 외부입력,
+    is left as it is), the mute group released, and the masters at their
+    levels. The steps are ordered and paced by the server, because raising the
+    main before the matrix has come down would let the room hear everything at
+    once. Like enableConsoleInput it takes no audio lock and reports nothing
+    back — the desk's own answers arrive through the console attribute. Takes
+    a few hundred milliseconds to finish, so a client should not expect the
+    reading to have changed by the time the call returns. Refused with
+    consoleHeld, before anything is sent, while the server has set aside any
+    part of the desk it would write, and then with consoleSilent while the
+    desk is not answering (every input reads unknown), as enableConsoleInput
+    is. Nothing is kept for later: a desk switched on again is not changed by
+    a press it missed.
     """
     pass
+
+
+class SetConsoleInputLevelArgs(TypedDict):
+    """
+    Move an adjustable input's fader to a level, every channel it drives
+    keeping its own distance from the first. Gated like enableConsoleInput: no
+    audio lock, open to anyone the admin lock is not holding back, refused
+    with consoleHeld and then consoleSilent before anything is sent. It does
+    not switch the input on — a muted input moved is still muted. Nothing
+    answers; the desk's next reading arrives through the console attribute
+    within a second. A drag may send one every 100 ms; each is sent as it
+    comes.
+    """
+    input: str  # An id from the console attribute whose adjustable is true; any other is invalidValue
+    db: float  # The level in decibels, -90 (the desk's -∞) to 10, as the desk shows it; outside that is invalidValue
 
 
 class StartFlowArgs(TypedDict):
@@ -1270,6 +1287,7 @@ COMMANDS: dict[str, dict] = {
     "authenticate": {"permission": "any"},
     "enableConsoleInput": {"permission": "any"},
     "initializeConsole": {"permission": "any"},
+    "setConsoleInputLevel": {"permission": "any"},
     "startFlow": {"permission": "admin"},
     "stopFlow": {"permission": "admin"},
     "extendAdminHold": {"permission": "admin"},

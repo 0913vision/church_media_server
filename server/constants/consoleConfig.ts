@@ -19,6 +19,10 @@ export interface ConsoleInputConfig {
   LABEL: string;
   /** Switching on drives every channel; the reading follows the first, which answers for the whole input. */
   CHANNELS: readonly ConsoleChannel[];
+  /** A person may set its level (setConsoleInputLevel), each channel kept at its own distance from the first. */
+  ADJUSTABLE: boolean;
+  /** Switched on and put back to its level by x32 초기화 (initializeConsole). */
+  AT_SERVICE_START: boolean;
 }
 
 export const CONSOLE_CONFIG = {
@@ -42,7 +46,9 @@ export const CONSOLE_CONFIG = {
       LABEL: '음악 재생기',
       CHANNELS: [
         { ON_ADDRESS: "/auxin/05/mix/on", FADER_ADDRESS: "/auxin/05/mix/fader", FADER_DB: 0.0 }
-      ]
+      ],
+      ADJUSTABLE: false,
+      AT_SERVICE_START: true,
     },
     {
       ID: 'mic',
@@ -50,7 +56,21 @@ export const CONSOLE_CONFIG = {
       CHANNELS: [
         { ON_ADDRESS: "/ch/01/mix/on", FADER_ADDRESS: "/ch/01/mix/fader", FADER_DB: -2.5 },
         { ON_ADDRESS: "/ch/02/mix/on", FADER_ADDRESS: "/ch/02/mix/fader", FADER_DB: 3.5 }
-      ]
+      ],
+      ADJUSTABLE: false,
+      AT_SERVICE_START: true,
+    },
+    {
+      ID: 'ext',
+      LABEL: '외부입력',
+      // Note(yoochan.kim): both written, which is right whether or not the room has 3/4 linked; 0 dB is mine, to be confirmed.
+      CHANNELS: [
+        { ON_ADDRESS: "/auxin/03/mix/on", FADER_ADDRESS: "/auxin/03/mix/fader", FADER_DB: 0.0 },
+        { ON_ADDRESS: "/auxin/04/mix/on", FADER_ADDRESS: "/auxin/04/mix/fader", FADER_DB: 0.0 }
+      ],
+      ADJUSTABLE: true,
+      // Note(yoochan.kim): x32 초기화 stays as it was (the user's ask was a volume, 2026-12-18).
+      AT_SERVICE_START: false,
     }
   ] as const satisfies readonly ConsoleInputConfig[],
 

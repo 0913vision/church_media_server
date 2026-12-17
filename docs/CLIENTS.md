@@ -208,7 +208,8 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 - **x32 초기화** (the app's own, a two-finger hold and [네]): `invoke {command: 'initializeConsole', args: {}}`, open to
   anyone the gate lets through. It switches on 음악 재생기 (aux in 5) and 목사님 마이크 (ch 1 and 2) and puts their
   faders back (0, −2.5 and +3.5 dB), releases mute group 1, sets matrix 1 to −9 dB and on, then 500 ms later the main
-  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk. Refused at once, before anything is sent, with
+  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk, 외부입력 (aux in 3/4) included. Refused at
+  once, before anything is sent, with
   `adminLocked` (gate on, not admin), then `consoleHeld` (a countdown or a level measurement holds part of it), then
   `consoleSilent` (the X32 is not answering). Otherwise nothing answers: `console` is the only sign, told when the
   reading changes. The server asks the X32 every 2 s, and an answer older than 7 s no longer counts, so each input is
@@ -217,6 +218,11 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
   server refuses by, so a key drawn from it never disagrees with the server; the refusal covers the seconds before
   the reading lapses. A press refused is never kept: the X32 switched on again is not changed by it. The app says
   "본당 음향을 예배와 동일하게 맞췄어요" when it is done.
+- **외부입력's level** (no key asks for it yet): `invoke {command: 'setConsoleInputLevel', args: {input: 'ext', db}}`,
+  `db` from −90 (the X32's −∞) to +10, for an input whose `console` entry has `adjustable: true` — only 외부입력, aux
+  in 3 and 4 together. Gated and refused as x32 초기화 is; any other input, or a level outside that, is
+  `invalidValue`. It moves the faders only: a muted input stays muted. The reading follows in `console` within a
+  second.
 
 ### What a key needs to draw itself
 
@@ -228,7 +234,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 | `volume` | The level sounding now, 0 to 100 on the X32 fader's shape (100 = 0 dB, 70 = −9, 50 = −20). During a run, the run's level |
 | `mute` | `'muted'` or `'unmuted'` |
 | `song`, `deck` | The panel's song, and what is on the deck: that song, a library track, or a run's track |
-| `console` | 음악 재생기 and 목사님 마이크 as the X32 last answered, or `unknown` while it does not. Every input `unknown`: x32 초기화 would be `consoleSilent` |
+| `console` | 음악 재생기, 목사님 마이크 and 외부입력 as the X32 last answered, or `unknown` while it does not. Every input `unknown`: x32 초기화 would be `consoleSilent` |
 | `audioLock` | A fade or a move under way: keys 1 to 3 would be `deviceBusy`. After key 2 or 3, its `false` is the move landing |
 | `flow.phase` | 자동진행: `'idle'` is off; `'waiting'`, `'holding'`, `'playing'` are on, `flow.id` saying which entry. `playing`, or `holding` with `deckHeld`, means keys 1 to 3 are refused |
 | `schedule` | Entry names and ids for key 4 |
@@ -270,8 +276,8 @@ It models `playback`, `volume`, `mute`, `song`, `deck`, `loop` (read only), `adm
 `initializeConsole`. A run's gate, its music phases and the deck taken and given back follow the entry's times on the
 machine's clock, a read during its music reporting its track as the server does. Every play fades in over
 `fadeInMs` (the server does so for its songs, and for a track only when picked up part-way). The fade a run makes
-taking the deck, a countdown, the track library, the desk beyond its two inputs and the rest are not modelled and
-are not listed in its `ready`.
+taking the deck, a countdown, the track library, the desk beyond its three inputs' switches, 외부입력's level and the
+rest are not modelled and are not listed in its `ready`.
 
 ## 7. Gaps and open questions
 
