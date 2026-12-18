@@ -63,7 +63,7 @@ export const CONSOLE_CONFIG = {
     {
       ID: 'ext',
       LABEL: '외부입력',
-      // Note(yoochan.kim): both written, which is right whether or not the room has 3/4 linked; 0 dB is mine, to be confirmed.
+      // Note(yoochan.kim): both written, which is right whether or not the room has 3/4 linked; 0 dB is where the room keeps it (the user, 2026-12-18).
       CHANNELS: [
         { ON_ADDRESS: "/auxin/03/mix/on", FADER_ADDRESS: "/auxin/03/mix/fader", FADER_DB: 0.0 },
         { ON_ADDRESS: "/auxin/04/mix/on", FADER_ADDRESS: "/auxin/04/mix/fader", FADER_DB: 0.0 }
