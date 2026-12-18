@@ -88,7 +88,7 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       const isAdmin = deps.adminSessionManager.isAdminSocket(socket);
       try {
         const allowed = await deps.lockCoordinator.withAdminGate(isAdmin, async () => {
-          await deps.mixerConsole.enable(input, socket.data.client ?? 'unknown');
+          await deps.mixerConsole.enable(input);
         });
         if (!allowed) {
           log.warn('command', socket, 'Console input blocked (admin lock)', { input });
@@ -114,7 +114,7 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       try {
         const allowed = await deps.lockCoordinator.withAdminGate(isAdmin, async () => {
           // Note(yoochan.kim): the pacing between the desk's steps is the console's own, not added here.
-          await deps.mixerConsole.initialize(socket.data.client ?? 'unknown');
+          await deps.mixerConsole.initialize();
         });
         if (!allowed) {
           log.warn('command', socket, 'Console initialize blocked (admin lock)');
@@ -143,7 +143,7 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       const isAdmin = deps.adminSessionManager.isAdminSocket(socket);
       try {
         const allowed = await deps.lockCoordinator.withAdminGate(isAdmin, async () => {
-          await deps.mixerConsole.setLevel(input, db, socket.data.client ?? 'unknown');
+          await deps.mixerConsole.setLevel(input, db);
         });
         if (!allowed) {
           log.warn('command', socket, 'Console level blocked (admin lock)', { input });

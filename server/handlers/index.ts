@@ -6,6 +6,7 @@ import type { ServerDeps } from '../deps.ts';
 import { ATTRIBUTE_IMPL, IMPLEMENTED_ATTRIBUTES, readState } from '../device/attributes.ts';
 import { COMMAND_IMPL, IMPLEMENTED_COMMANDS } from '../device/commands.ts';
 import { log } from '../utils/logger.ts';
+import { actingAs } from '../console/deskActor.ts';
 import { errorMessage } from '../utils/errors.ts';
 import { PROOF_WAIT_MS, newChallenge, publicKeyOf } from '../clients/deviceKeys.ts';
 
@@ -16,6 +17,14 @@ function asObject(payload: unknown): Record<string, unknown> | null {
 /** Who sent something, by the name it gave at hello, so a line reads without looking the socket up. */
 function who(socket: ServerSocket): { client: string } {
   return { client: socket.data.client ?? 'unknown' };
+}
+
+/**
+ * What one client's writes or commands in a row have in common: the target and everything sent but
+ * its numbers, so a drag is one run however far it goes, and anything else is a run of its own.
+ */
+function runKey(socket: ServerSocket, target: string, value: unknown): string {
+  return `${socket.id}:${target}:${JSON.stringify(value ?? null, (_key, inner: unknown) => (typeof inner === 'number' ? undefined : inner))}`;
 }
 
 /** Masked because the admin web shows the log; commas become spaces since a log line separates fields with them. */
@@ -162,24 +171,22 @@ const registerWrite = (socket: ServerSocket, deps: ServerDeps): void => {
         return;
       }
 
-      // Note(yoochan.kim): logged before it acts, so the deck's lines read as its answer; a volume drag is one line.
-      if (field === 'volume') {
-        log.drag(`${socket.id}:${field}`, 'write', socket, 'Write', parsed?.value, { ...who(socket), field });
-      } else {
-        log.info('write', socket, 'Write', { ...who(socket), field, value: brief(parsed?.value) });
-      }
+      // Note(yoochan.kim): logged before it acts, so the deck's lines read as its answer. Every write the same way: a drag of
+      // any of them is one line, and what it changes on the desk is recorded as this client's, by the attribute's name.
+      log.drag(runKey(socket, field, parsed?.value), 'write', socket, 'Write', brief(parsed?.value), { ...who(socket), field });
+      const apply = (): Promise<StatePatch> => actingAs({ by: field, client: who(socket).client }, () => plan.apply());
 
       let patch: StatePatch = {};
       if (spec.write.holdsAudioLock) {
         const ran = await deps.lockCoordinator.withAudioLock(isAdmin, async () => {
-          patch = await plan.apply();
+          patch = await apply();
         });
         if (!ran) {
           refuse(RejectReason.DEVICE_BUSY, 'Write blocked, device busy');
           return;
         }
       } else {
-        patch = await plan.apply();
+        patch = await apply();
       }
 
       // Note(yoochan.kim): An empty patch means the value was already what was asked for.
@@ -225,14 +232,9 @@ const registerInvoke = (socket: ServerSocket, deps: ServerDeps): void => {
         return;
       }
 
-      // Note(yoochan.kim): a fader dragged on a screen is one line, as a volume drag is.
-      const args = parsed?.args as { input?: unknown; db?: unknown } | undefined;
-      if (command === 'setConsoleInputLevel') {
-        log.drag(`${socket.id}:${command}:${String(args?.input)}`, 'invoke', socket, 'Command', args?.db, { ...who(socket), command, input: args?.input });
-      } else {
-        log.info('invoke', socket, 'Command', { ...who(socket), command, args: brief(parsed?.args) });
-      }
-      const outcome = await spec.run(parsed?.args, deps, socket);
+      // Note(yoochan.kim): every command the same way as every write: a drag is one line, and the desk's record says whose it was.
+      log.drag(runKey(socket, command, parsed?.args), 'invoke', socket, 'Command', brief(parsed?.args), { ...who(socket), command }, 'args');
+      const outcome = await actingAs({ by: command, client: who(socket).client }, () => spec.run(parsed?.args, deps, socket));
       if (!outcome.ok) {
         refuse(outcome.reason);
       }

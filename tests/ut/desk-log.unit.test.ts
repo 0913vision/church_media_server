@@ -22,6 +22,7 @@ const { default: MockConsole } = await import('../../server/console/MockConsole.
 const { auxin, int, off } = await import('../../server/console/desk.ts');
 const { faderFromDb } = await import('../../server/console/faderLevel.ts');
 const { timestamp } = await import('../../server/utils/logger.ts');
+const { actingAs } = await import('../../server/console/deskActor.ts');
 
 const RECORD: RecordTiming = { KEEP_DAYS: 30, FOLD_QUIET_MS: 40, OWN_ECHO_MS: 150 };
 const HOLD: HoldTiming = { CONFIRM_ATTEMPTS: 3, CONFIRM_GAP_MS: 5, RESTORE_RETRY_MS: 20 };
@@ -49,7 +50,7 @@ function lines(dir: string): DeskRecordLine[] {
 /** The changes only, in a form a failure reads easily. */
 function changes(dir: string): string[] {
   return lines(dir).flatMap((line) => {
-    if (line.by === 'state') return [];
+    if ('answering' in line) return [];
     const from = line.from === undefined ? '?' : JSON.stringify(line.from);
     const extra = [line.restore ? 'restore' : '', line.client ?? '', line.overMs === undefined ? '' : 'drag'].filter(Boolean);
     return [`${line.by} ${line.address} ${from}->${JSON.stringify(line.to)}${extra.length > 0 ? ` (${extra.join(' ')})` : ''}`];
@@ -80,25 +81,26 @@ class WireDesk implements ConsoleDevice {
 }
 
 describe('The desk\'s record', () => {
-  test('the server\'s changes say who made them: x32 초기화 with who pressed, a countdown, and its putting back', async () => {
+  test('the server\'s changes say who made them: x32 초기화 by its command and who pressed, a countdown, and its putting back', async () => {
     const dir = folder();
     const desk = new MockConsole();
     new DeskLog(desk, dir, RECORD);
     const holds = new DeskHolds(desk, HOLD, () => {}, [], testWatch());
     const mixer = new MixerConsole(desk, holds);
 
-    await mixer.initialize('유찬의 S25');
+    // Note(yoochan.kim): as the handler wraps every client's write and command.
+    await actingAs({ by: 'initializeConsole', client: '유찬의 S25' }, () => mixer.initialize());
     await mixer.holding(DeskUser.COUNTDOWN, [off(auxin(5))], async () => {});
 
     const made = changes(dir);
-    assert.ok(made.includes(`initialize ${CH1_ON} ?->true (유찬의 S25)`), made.join('\n'));
-    assert.ok(made.includes(`initialize ${AUX_ON} ?->true (유찬의 S25)`), made.join('\n'));
+    assert.ok(made.includes(`initializeConsole ${CH1_ON} ?->true (유찬의 S25)`), made.join('\n'));
+    assert.ok(made.includes(`initializeConsole ${AUX_ON} ?->true (유찬의 S25)`), made.join('\n'));
     assert.deepEqual(made.filter((line) => line.startsWith('countdown')), [
       `countdown ${AUX_ON} true->false`,
       `countdown ${AUX_ON} false->true (restore)`,
     ]);
     const named = lines(dir).find((line) => line.by === 'countdown');
-    assert.ok(named && named.by !== 'state');
+    assert.ok(named && 'address' in named);
     assert.equal(named.strip, 'Aux 5');
     assert.equal(named.setting, 'Mute');
     assert.equal(named.kind, 'switch');
@@ -110,7 +112,7 @@ describe('The desk\'s record', () => {
     const desk = new MockConsole();
     new DeskLog(desk, dir, RECORD);
     const mixer = new MixerConsole(desk, new DeskHolds(desk, HOLD, () => {}, [], testWatch()));
-    await mixer.enable('aux', 'test');
+    await mixer.enable('aux');
 
     for (const db of [-20, -15, -10]) {
       desk.set(AUX_FADER, faderFromDb(db));
@@ -123,7 +125,7 @@ describe('The desk\'s record', () => {
     const made = changes(dir).filter((line) => line.startsWith('desk'));
     assert.deepEqual(made, [`desk ${AUX_FADER} 0->-10 (drag)`, `desk ${CH1_ON} ?->true`]);
     const drag = lines(dir).find((line) => line.by === 'desk');
-    assert.ok(drag && drag.by !== 'state' && drag.overMs !== undefined && drag.overMs >= 15, JSON.stringify(drag));
+    assert.ok(drag && 'address' in drag && drag.overMs !== undefined && drag.overMs >= 15, JSON.stringify(drag));
   });
 
   test('외부입력 dragged on a screen is one line a channel, with who moved it, as a hand\'s drag is', async () => {
@@ -133,19 +135,19 @@ describe('The desk\'s record', () => {
     const mixer = new MixerConsole(desk, new DeskHolds(desk, HOLD, () => {}, [], testWatch()));
 
     for (const db of [-30, -20, -12]) {
-      await mixer.setLevel('ext', db, '관리자 웹');
+      await actingAs({ by: 'setConsoleInputLevel', client: '관리자 웹' }, () => mixer.setLevel('ext', db));
       await settle(10);
     }
     await settle(RECORD.FOLD_QUIET_MS * 3);
 
     assert.deepEqual(changes(dir), [
-      'level /auxin/03/mix/fader ?->-12 (관리자 웹 drag)',
-      'level /auxin/04/mix/fader ?->-12 (관리자 웹 drag)',
+      'setConsoleInputLevel /auxin/03/mix/fader ?->-12 (관리자 웹 drag)',
+      'setConsoleInputLevel /auxin/04/mix/fader ?->-12 (관리자 웹 drag)',
     ]);
 
     // Note(yoochan.kim): dragged away and back, it is where it was, and the record says nothing.
     for (const db of [-30, -12]) {
-      await mixer.setLevel('ext', db, '관리자 웹');
+      await actingAs({ by: 'setConsoleInputLevel', client: '관리자 웹' }, () => mixer.setLevel('ext', db));
       await settle(10);
     }
     await settle(RECORD.FOLD_QUIET_MS * 3);
@@ -188,7 +190,7 @@ describe('The desk\'s record', () => {
     desk.power(false);
     desk.power(true);
 
-    assert.deepEqual(lines(dir).map((line) => (line.by === 'state' ? line.answering : line.by)), [true, false, true]);
+    assert.deepEqual(lines(dir).map((line) => ('answering' in line ? line.answering : line.by)), [true, false, true]);
   });
 
   test('a file a day, and a day older than thirty deleted as the record starts', () => {

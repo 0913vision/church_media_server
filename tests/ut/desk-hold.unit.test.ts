@@ -304,9 +304,9 @@ describe('Holding the mock desk', () => {
 
     await mixer.holding(DeskUser.COUNTDOWN, [off(auxin(5))], async () => {
       assert.equal(aux(), false);
-      await assert.rejects(mixer.enable('aux', 'test'), DeskHeldError);
-      await assert.rejects(mixer.initialize('test'), DeskHeldError);
-      await mixer.enable('mic', 'test');
+      await assert.rejects(mixer.enable('aux'), DeskHeldError);
+      await assert.rejects(mixer.initialize(), DeskHeldError);
+      await mixer.enable('mic');
     });
 
     assert.equal(aux(), true);

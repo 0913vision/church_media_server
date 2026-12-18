@@ -13,7 +13,7 @@ import type { DeskActor } from './deskActor.ts';
 export interface RecordTiming {
   /** Days kept, today included; older days' files are deleted */
   readonly KEEP_DAYS: number;
-  /** A hand's drag on one level is one line, closed once it rests this long */
+  /** A level moved in a run, by a hand or through the server, is one line, closed once it rests this long */
   readonly FOLD_QUIET_MS: number;
   /** After the server sends, the old value read back this soon is the desk still applying it */
   readonly OWN_ECHO_MS: number;
@@ -41,16 +41,17 @@ export type DeskRecordLine =
       readonly overMs?: number;
       /** A hold putting back what it changed */
       readonly restore?: true;
-      /** Who pressed, for x32 초기화 and an input switched on */
+      /** The client whose write or command it was, by the name it gave at hello */
       readonly client?: string;
     };
 
 type Change = Extract<DeskRecordLine, { address: string }>;
 
-/** A drag still moving, a hand's or a screen's through the server: written once it rests, or before any other line. */
+/** A level still moving, whoever moves it: written once it rests, or before any other line. */
 interface Fold {
-  readonly by: 'desk' | 'level';
+  readonly by: Change['by'];
   readonly client: string | undefined;
+  readonly restore: boolean;
   readonly address: string;
   readonly from: DeskValue | undefined;
   to: DeskValue;
@@ -117,7 +118,7 @@ class DeskLog {
     if (before === undefined ? asked : sameValue(before, value)) return;
 
     if (value.type === 'f') {
-      this.fold('desk', undefined, address, before, value, now);
+      this.fold('desk', undefined, false, address, before, value, now);
       return;
     }
     const at = new Date(now);
@@ -132,15 +133,22 @@ class DeskLog {
     // Note(yoochan.kim): a resend, or a value the desk already held, changes nothing worth a line.
     if (before !== undefined && sameValue(before, value)) return;
 
+    // Note(yoochan.kim): one rule for every sender (the user, 2026-12-18: "특수기능이 아니라 일반적인 모든 방법에"): who is
+    // whoever acts, a level folds as a hand's does, whatever moved it.
     const actor = currentActor();
-    if (actor?.by === 'level' && value.type === 'f') {
-      this.fold('level', actor.client, address, before, value, now);
+    const by = actor?.by ?? 'server';
+    const client = actor !== undefined && 'client' in actor ? actor.client : undefined;
+    const restore = actor !== undefined && 'restore' in actor && actor.restore;
+    if (value.type === 'f') {
+      this.fold(by, client, restore, address, before, value, now);
       return;
     }
     const at = new Date(now);
-    const line = this.change(actor?.by ?? 'server', address, before, value, at);
-    const extra = actor === undefined ? {} : 'client' in actor ? { client: actor.client } : actor.restore ? { restore: true as const } : {};
-    this.write({ ...line, ...extra }, at);
+    this.write({ ...this.change(by, address, before, value, at), ...this.whose(client, restore) }, at);
+  }
+
+  private whose(client: string | undefined, restore: boolean): Pick<Change, 'client' | 'restore'> {
+    return { ...(client === undefined ? {} : { client }), ...(restore ? { restore: true as const } : {}) };
   }
 
   private checkAnswering(): void {
@@ -154,9 +162,11 @@ class DeskLog {
     this.write({ at: timestamp(at), by: 'state', answering }, at);
   }
 
-  private fold(by: Fold['by'], client: string | undefined, address: string, before: DeskValue | undefined, value: DeskValue, now: number): void {
+  private fold(
+    by: Fold['by'], client: string | undefined, restore: boolean, address: string, before: DeskValue | undefined, value: DeskValue, now: number,
+  ): void {
     const open = this.folds.get(address);
-    if (open && open.by === by && open.client === client && now - open.lastAt <= this.timing.FOLD_QUIET_MS) {
+    if (open && open.by === by && open.client === client && open.restore === restore && now - open.lastAt <= this.timing.FOLD_QUIET_MS) {
       open.to = value;
       open.lastAt = now;
       open.timer.refresh();
@@ -165,7 +175,7 @@ class DeskLog {
     if (open) this.close(open);
     const timer = setTimeout(() => this.close(this.folds.get(address)!), this.timing.FOLD_QUIET_MS);
     timer.unref();
-    this.folds.set(address, { by, client, address, from: before, to: value, startAt: now, lastAt: now, timer });
+    this.folds.set(address, { by, client, restore, address, from: before, to: value, startAt: now, lastAt: now, timer });
   }
 
   /** Writes a drag as one line, stamped with its last step, as the log writes a volume drag. */
@@ -176,8 +186,7 @@ class DeskLog {
     if (fold.from !== undefined && sameValue(fold.from, fold.to)) return;
     const overMs = fold.lastAt - fold.startAt;
     const line = this.change(fold.by, fold.address, fold.from, fold.to, new Date(fold.lastAt));
-    const client = fold.client === undefined ? {} : { client: fold.client };
-    this.append({ ...line, ...client, ...(overMs > 0 ? { overMs } : {}) }, new Date(fold.lastAt));
+    this.append({ ...line, ...this.whose(fold.client, fold.restore), ...(overMs > 0 ? { overMs } : {}) }, new Date(fold.lastAt));
   }
 
   private change(by: Change['by'], address: string, before: DeskValue | undefined, value: DeskValue, at: Date): Change {

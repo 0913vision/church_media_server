@@ -42,6 +42,8 @@ const DRAG_QUIET_MS = 700;
 interface Drag {
   message: string;
   context: LogExtra;
+  /** What the value is called on the line: value for a write, args for a command */
+  name: string;
   first: unknown;
   last: unknown;
   steps: number;
@@ -60,7 +62,7 @@ function flushDrag(key: string): void {
   const run = drag.steps > 1
     ? { from: drag.first, steps: drag.steps, over: `${((drag.lastAt.getTime() - drag.startedAt.getTime()) / 1000).toFixed(1)}s` }
     : {};
-  print('info', drag.message, { ...drag.context, value: drag.last, ...run }, drag.lastAt);
+  print('info', drag.message, { ...drag.context, [drag.name]: drag.last, ...run }, drag.lastAt);
 }
 
 // Note(yoochan.kim): open runs are written before any other line so the log keeps the order things happened in.
@@ -111,7 +113,7 @@ export const log = {
 
   /** Folds a dragged value's steps under one key into one info line, so a drag cannot push the rest off the log. */
   drag: (
-    key: string, module: string, socket: SocketLike | null | undefined, message: string, value: unknown, extra?: LogExtra,
+    key: string, module: string, socket: SocketLike | null | undefined, message: string, value: unknown, extra?: LogExtra, name = 'value',
   ): void => {
     const now = new Date();
     const open = drags.get(key);
@@ -127,6 +129,7 @@ export const log = {
     drags.set(key, {
       message,
       context: createContext(module, socket, extra),
+      name,
       first: value,
       last: value,
       steps: 1,

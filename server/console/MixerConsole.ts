@@ -6,7 +6,6 @@ import type { ConsoleDevice } from './ConsoleDevice.ts';
 import type { DeskChange } from './desk.ts';
 import { dbFromFader } from './faderLevel.ts';
 import { DeskHeldError } from './DeskHolds.ts';
-import { actingAs } from './deskActor.ts';
 import type DeskHolds from './DeskHolds.ts';
 import type { HeldDesk } from './DeskHolds.ts';
 
@@ -42,9 +41,9 @@ class MixerConsole {
     private readonly holds: DeskHolds,
   ) {}
 
-  /** Refused with DeskHeldError while a hold has any address the input drives, then DeskSilentError. client is who pressed. */
-  async enable(inputId: string, client: string): Promise<void> {
-    const write = (): Promise<void> => actingAs({ by: 'enable', client }, () => this.console.enable(inputId));
+  /** Refused with DeskHeldError while a hold has any address the input drives, then DeskSilentError. */
+  async enable(inputId: string): Promise<void> {
+    const write = (): Promise<void> => this.console.enable(inputId);
     try {
       await this.holds.writing(inputAddresses(inputId), () => this.whenAnswering(write));
     } catch (error) {
@@ -55,11 +54,11 @@ class MixerConsole {
     }
   }
 
-  /** An adjustable input's faders to a level, refused as enable is. client is who moved it. */
-  async setLevel(inputId: string, db: number, client: string): Promise<void> {
+  /** An adjustable input's faders to a level, refused as enable is. */
+  async setLevel(inputId: string, db: number): Promise<void> {
     const input = CONSOLE_CONFIG.INPUTS.find((candidate) => candidate.ID === inputId);
     const faders = (input?.CHANNELS ?? []).map((channel) => channel.FADER_ADDRESS);
-    const write = (): Promise<void> => actingAs({ by: 'level', client }, () => this.console.setLevel(inputId, db));
+    const write = (): Promise<void> => this.console.setLevel(inputId, db);
     try {
       await this.holds.writing(faders, () => this.whenAnswering(write));
     } catch (error) {
@@ -71,8 +70,8 @@ class MixerConsole {
   }
 
   /** Refused with DeskHeldError while a hold has any address it would write, then DeskSilentError — nothing is sent. */
-  async initialize(client: string): Promise<void> {
-    const write = (): Promise<void> => actingAs({ by: 'initialize', client }, () => this.console.initialize());
+  async initialize(): Promise<void> {
+    const write = (): Promise<void> => this.console.initialize();
     try {
       await this.holds.writing(INITIALIZE_ADDRESSES, () => this.whenAnswering(write));
     } catch (error) {
