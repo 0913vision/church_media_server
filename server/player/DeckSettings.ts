@@ -4,9 +4,11 @@ export interface DeckSettingsValues {
   fadeInMs: number;
   fadeOutMs: number;
   volumePresets: readonly VolumeMove[];
+  /** The X32 buses a countdown is heard on, in order */
+  countdownBuses: readonly number[];
 }
 
-/** What an admin sets about how the deck moves: how long its fades take, and the volume moves kept at hand. */
+/** What an admin sets about the deck: how long its fades take, the volume moves kept at hand, and where a countdown is heard. */
 class DeckSettings {
   private values: DeckSettingsValues;
 

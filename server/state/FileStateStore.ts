@@ -3,6 +3,8 @@ import path from 'node:path';
 import { ATTRIBUTES, isDeskUser, isMuteState } from '../protocol.ts';
 import { DEVICE_CONFIG } from '../constants/deviceConfig.ts';
 import { VOLUME_MOVES } from '../constants/playerConfig.ts';
+import { CONSOLE_CONFIG } from '../constants/consoleConfig.ts';
+import { asCountdownBuses } from '../console/countdownDesk.ts';
 import { asVolumePresets } from '../player/volumeMoves.ts';
 import type { DeckSettingsValues } from '../player/DeckSettings.ts';
 import type { SeenDevice } from '../clients/DeviceBook.ts';
@@ -81,7 +83,7 @@ class FileStateStore implements StateStore {
 
   /**
    * A file from before these settings existed holds none, so the fades are the lengths the room had (2.0s in, 2.5s out)
-   * and the presets the user's own examples; one out of range or damaged is reported and replaced the same way.
+   * the presets the user's own examples, and a countdown on the buses it first went to; one out of range or damaged is reported and replaced the same way.
    */
   private deckSettings(parsed: Record<string, unknown>): DeckSettingsValues {
     const fade = (value: unknown, range: { min: number; max: number }, fallback: number, name: string): number => {
@@ -94,10 +96,15 @@ class FileStateStore implements StateStore {
     if (parsed.volumePresets !== undefined && presets === null) {
       log.error('stateStore', null, 'Volume presets unreadable; the first ones are used', { filePath: this.filePath });
     }
+    const buses = parsed.countdownBuses === undefined ? null : asCountdownBuses(parsed.countdownBuses);
+    if (parsed.countdownBuses !== undefined && buses === null) {
+      log.error('stateStore', null, 'Countdown buses unreadable; the first ones are used', { filePath: this.filePath });
+    }
     return {
       fadeInMs: fade(parsed.fadeInMs, ATTRIBUTES.fadeInMs.range, DEVICE_CONFIG.FADE_IN_MS, 'fadeInMs'),
       fadeOutMs: fade(parsed.fadeOutMs, ATTRIBUTES.fadeOutMs.range, DEVICE_CONFIG.FADE_OUT_MS, 'fadeOutMs'),
       volumePresets: presets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
+      countdownBuses: buses ?? CONSOLE_CONFIG.COUNTDOWN.FIRST_BUSES,
     };
   }
 

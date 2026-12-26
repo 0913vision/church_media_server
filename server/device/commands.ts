@@ -7,6 +7,7 @@ import type { ServerSocket } from '../constants/socketConfig.ts';
 import type { ServerDeps } from '../deps.ts';
 import { runsOn, validate } from '../schedule/Schedule.ts';
 import { isYoutube } from '../tracks/Fetcher.ts';
+import { asCountdownBuses, countdownBuses } from '../console/countdownDesk.ts';
 import { DeskHeldError } from '../console/DeskHolds.ts';
 import { DeskSilentError } from '../console/MixerConsole.ts';
 import { asVolumeMove } from '../player/volumeMoves.ts';
@@ -504,6 +505,17 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
         await deps.player.moveVolume(move, (volume) => deps.notifier.state({ volume }));
       });
       if (!ran) return refuse(RejectReason.DEVICE_BUSY);
+      return DONE;
+    },
+  },
+
+  // Note(yoochan.kim): a run already going takes it too, unless its countdown has the desk by then.
+  setCountdownBuses: {
+    async run(args, deps) {
+      const buses = asCountdownBuses(argsObject(args).buses);
+      if (!buses) return refuse(RejectReason.INVALID_VALUE);
+      deps.deckSettings.set({ countdownBuses: buses });
+      deps.notifier.state({ countdownBuses: countdownBuses(buses) });
       return DONE;
     },
   },

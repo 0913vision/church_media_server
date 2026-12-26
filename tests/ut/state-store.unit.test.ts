@@ -11,9 +11,11 @@ import { formatInstant } from '../../server/utils/instant.ts';
 process.env.LOG_LEVEL ??= 'error';
 process.env.MPV_LIBRARY_PATH ??= '/opt/homebrew/lib/libmpv.dylib';
 process.env.CONSOLE_MODE ??= 'MOCK';
+process.env.X32_REMOTE_ADDRESS ??= '127.0.0.1';
+process.env.X32_REMOTE_PORT ??= '10023';
 const { default: FileStateStore } = await import('../../server/state/FileStateStore.ts');
 
-const SETTINGS = { fadeInMs: 2000, fadeOutMs: 2500, volumePresets: [{ to: 0, overMs: 3000 }], devices: [] };
+const SETTINGS = { fadeInMs: 2000, fadeOutMs: 2500, volumePresets: [{ to: 0, overMs: 3000 }], countdownBuses: [6, 8], devices: [] };
 
 const at = formatInstant(new Date());
 const NOTE: DeskNote = { id: 'n1', at, by: DeskUser.COUNTDOWN, moved: [{ strip: 'Aux 5', setting: 'Mute', at }] };
@@ -49,10 +51,12 @@ describe('Desk notes in the state file', () => {
 describe('Fade lengths and volume presets in the state file', () => {
   test('what an admin set is read back after a restart', () => {
     const file = scratchFile();
-    const set = { fadeInMs: 6000, fadeOutMs: 4000, volumePresets: [{ to: 30, overMs: 5000 }] };
+    const set = { fadeInMs: 6000, fadeOutMs: 4000, volumePresets: [{ to: 30, overMs: 5000 }], countdownBuses: [3, 8] };
     new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], devices: [], ...set });
     const loaded = new FileStateStore(file).load();
-    assert.deepEqual({ fadeInMs: loaded?.fadeInMs, fadeOutMs: loaded?.fadeOutMs, volumePresets: loaded?.volumePresets }, set);
+    assert.deepEqual({
+      fadeInMs: loaded?.fadeInMs, fadeOutMs: loaded?.fadeOutMs, volumePresets: loaded?.volumePresets, countdownBuses: loaded?.countdownBuses,
+    }, set);
   });
 
   test('a file from before them has the room\'s fades and the user\'s own presets', () => {
@@ -60,15 +64,18 @@ describe('Fade lengths and volume presets in the state file', () => {
     assert.equal(loaded?.fadeInMs, 2000);
     assert.equal(loaded?.fadeOutMs, 2500);
     assert.deepEqual(loaded?.volumePresets, [{ to: 0, overMs: 3000 }, { to: 40, overMs: 2000 }, { to: 70, overMs: 1000 }]);
+    assert.deepEqual(loaded?.countdownBuses, [6, 8]);
   });
 
   test('a fade out of range or presets that are not moves are replaced, the rest of the file kept', () => {
     const loaded = new FileStateStore(scratchFile({
       ...PREFERENCES, clockOffsetSec: 2, deskJournal: [], fadeInMs: 99_000, fadeOutMs: 3000, volumePresets: [{ to: 120, overMs: 1 }],
+      countdownBuses: [],
     })).load();
     assert.equal(loaded?.fadeInMs, 2000);
     assert.equal(loaded?.fadeOutMs, 3000);
     assert.equal(loaded?.volumePresets.length, 3);
+    assert.deepEqual(loaded?.countdownBuses, [6, 8]);
     assert.equal(loaded?.clockOffsetSec, 2);
   });
 });

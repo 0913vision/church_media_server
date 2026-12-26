@@ -45,8 +45,8 @@ export interface CuePlan {
 export interface CountdownPlan {
   kind: 'countdown';
   cues: CuePlan[];
-  /** Held for the whole block, in the order to set it; a countdown whose desk cannot be set is not played. */
-  desk?: readonly DeskChange[];
+  /** Held for the whole block, in the order to set it, asked for as the block opens; one whose desk cannot be set is not played. */
+  desk?: () => readonly DeskChange[];
 }
 
 /** A clip that could not take the audio device: the countdown gives up, as music does. */
@@ -121,8 +121,8 @@ class FlowRunner {
     // Note(yoochan.kim): every instant in a plan is church time, so the runner never reads the system clock.
     private readonly clock: Clock,
     private readonly mixer: Pick<MixerConsole, 'holding'>,
-    /** The desk while a countdown runs, in the order to set it. */
-    private readonly countdownDesk: readonly DeskChange[],
+    /** The desk while a countdown runs, in the order to set it, for the buses chosen as it is asked. */
+    private readonly countdownDesk: () => readonly DeskChange[],
     private readonly timing: FlowTiming,
   ) {}
 
@@ -385,7 +385,7 @@ class FlowRunner {
     log.info('flow', null, 'Countdown: deck taken', { after: elapsed() });
 
     const play = async (): Promise<void> => {
-      if (part.desk && part.desk.length > 0) log.info('flow', null, 'Countdown: desk set', { after: elapsed() });
+      if (part.desk) log.info('flow', null, 'Countdown: desk set', { after: elapsed() });
       try {
         for (let index = 0; index < part.cues.length; index++) {
           const cue = part.cues[index]!;
@@ -399,7 +399,7 @@ class FlowRunner {
       }
     };
     try {
-      if (part.desk && part.desk.length > 0) await this.mixer.holding(DeskUser.COUNTDOWN, part.desk, play);
+      if (part.desk) await this.mixer.holding(DeskUser.COUNTDOWN, part.desk(), play);
       else await play();
     } catch (error) {
       if (error instanceof FlowAborted) throw error;
@@ -798,7 +798,7 @@ function inTimeOrder(part: PartPlan): PartPlan {
 
 /** How long before its first notice a countdown's block opens; the slack is for a fade out and a late arrival. */
 export function reserveMs(part: CountdownPlan, timing: FlowTiming): number {
-  const desk = part.desk && part.desk.length > 0 ? timing.CUE_DESK_LEAD_MS : 0;
+  const desk = part.desk ? timing.CUE_DESK_LEAD_MS : 0;
   return timing.CUE_LEAD_SLACK_MS + desk + timing.CUE_PRELOAD_MS;
 }
 

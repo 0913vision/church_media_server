@@ -271,6 +271,13 @@ class KnownDevice(TypedDict):
     connected: bool  # Whether it is connected now
 
 
+class CountdownBus(TypedDict):
+    """One X32 bus a countdown may be heard on, and whether it is."""
+    bus: float  # The bus's number on the X32, the value to pass to setCountdownBuses
+    label: str  # What the room calls it, as deskUse names it: 'AuxMix' for bus 8, 'Drums Mixer' for bus 6
+    on: bool  # Whether a countdown goes to it
+
+
 class VolumeMove(TypedDict):
     """
     A volume move: to a level over a stretch of time, the way a hand slides a
@@ -826,6 +833,7 @@ class State(TypedDict):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
 
@@ -854,6 +862,7 @@ class StatePatch(TypedDict, total=False):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
 
@@ -1181,6 +1190,18 @@ class RevertLevelMatchArgs(TypedDict):
     pass
 
 
+class SetCountdownBusesArgs(TypedDict):
+    """
+    Choose the X32 buses a countdown is heard on, replacing the ones chosen
+    before. It changes nothing on the desk by itself: the desk is set as a
+    countdown's block opens and put back when the count ends. A run already
+    going takes the change too, unless its countdown's block has opened.
+    Refused with invalidValue for an empty list, a bus countdownBuses does not
+    offer, or one named twice.
+    """
+    buses: list[float]  # Bus numbers from the countdownBuses attribute, at least one
+
+
 class DismissDeskNoteArgs(TypedDict):
     """
     Set one desk note aside once a person has read it. It changes nothing on
@@ -1282,6 +1303,7 @@ ATTRIBUTES: dict[str, dict] = {
     "fadeInMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "fadeOutMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "devices": {"access": "ro"},
+    "countdownBuses": {"access": "ro"},
     "volumePresets": {"access": "rw", "permission": "admin"},
 }
 
@@ -1308,6 +1330,7 @@ COMMANDS: dict[str, dict] = {
     "applyLevelMatch": {"permission": "admin"},
     "cancelLevelMatch": {"permission": "admin"},
     "revertLevelMatch": {"permission": "admin"},
+    "setCountdownBuses": {"permission": "admin"},
     "dismissDeskNote": {"permission": "admin"},
     "proveDevice": {"permission": "any"},
     "grantDeviceAdmin": {"permission": "admin"},

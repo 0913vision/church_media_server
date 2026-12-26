@@ -29,7 +29,8 @@ describe('Desk settings named as the X32 names them', () => {
     const named = (address: string): string => { const { strip, setting } = deskSetting(address); return `${strip} | ${setting}`; };
     assert.equal(named('/ch/07/mix/fader'), 'Ch 7 | Fader');
     assert.equal(named('/fxrtn/02/mix/on'), 'FX Return 2 | Mute');
-    assert.equal(named('/bus/03/mix/fader'), 'Bus 3 | Fader');
+    assert.equal(named('/bus/03/mix/fader'), 'Vocal Mtr | Fader');
+    assert.equal(named('/bus/09/mix/fader'), 'Bus 9 | Fader');
     assert.equal(named('/mtx/01/mix/fader'), 'Matrix 1 | Fader');
     assert.equal(named('/main/m/mix/on'), 'Mono | Mute');
     assert.equal(named('/dca/7/on'), 'DCA 7 | Mute');

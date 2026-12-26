@@ -27,7 +27,7 @@ type Modules = {
   MockConsole: typeof import('../../server/console/MockConsole.ts').default;
   DeskHolds: typeof import('../../server/console/DeskHolds.ts').default;
   MixerConsole: typeof import('../../server/console/MixerConsole.ts').default;
-  BAND_ONLY: typeof import('../../server/constants/consoleConfig.ts').CONSOLE_CONFIG.BAND_ONLY;
+  countdownDesk: typeof import('../../server/console/countdownDesk.ts').countdownDesk;
 };
 let m: Modules;
 
@@ -49,7 +49,7 @@ before(async () => {
     MockConsole: (await import('../../server/console/MockConsole.ts')).default,
     DeskHolds: (await import('../../server/console/DeskHolds.ts')).default,
     MixerConsole: (await import('../../server/console/MixerConsole.ts')).default,
-    BAND_ONLY: (await import('../../server/constants/consoleConfig.ts')).CONSOLE_CONFIG.BAND_ONLY,
+    countdownDesk: (await import('../../server/console/countdownDesk.ts')).countdownDesk,
   };
 });
 
@@ -128,7 +128,7 @@ function rig(library: TrackLibrary = LIBRARY) {
   const mixer = new m.MixerConsole(desk, holds);
   const clock = new m.Clock(0);
   const runner = new m.FlowRunner(
-    player, library, locks, notifier, clock, mixer, [...m.BAND_ONLY.BLOCK, ...m.BAND_ONLY.OPEN], TIMING,
+    player, library, locks, notifier, clock, mixer, () => [], TIMING,
   );
   return { mpv, player, locks, runner, desk, holds, clock, told, decks };
 }
@@ -154,7 +154,7 @@ function sampleStatus(runner: { status(): FlowStatus }, t0: number, moments: num
 function shown(status: FlowStatus): string {
   return status.phase === 'holding' && status.deckHeld ? 'holding, deck' : status.phase;
 }
-const countdownPlan = (lock: { at: Date; until: Date }, cues: { track: LibraryEntry; at: Date }[], desk?: DeskChange[]): Plan =>
+const countdownPlan = (lock: { at: Date; until: Date }, cues: { track: LibraryEntry; at: Date }[], desk?: () => DeskChange[]): Plan =>
   ({ id: 'countdown', name: '카운트다운', lock, parts: [{ kind: 'countdown', cues, desk }] });
 
 describe('A run\'s countdown', () => {
@@ -443,8 +443,8 @@ describe('A timeline with a countdown', () => {
   const t = Date.UTC(2026, 9, 25, 10, 0, 0);
   const lock = { at: new Date(t), until: new Date(t + 60_000) };
   const music = { kind: 'music' as const, tracks: [entry('song', 30, 50)], startsAt: new Date(t), endsAt: new Date(t + 30_000) };
-  const DESK: DeskChange[] = [{ address: '/auxin/05/mix/st', value: int(0) }];
-  const countdown = (desk: DeskChange[] | undefined, ...list: [number, number][]) => ({
+  const DESK = (): DeskChange[] => [{ address: '/auxin/05/mix/st', value: int(0) }];
+  const countdown = (desk: (() => DeskChange[]) | undefined, ...list: [number, number][]) => ({
     kind: 'countdown' as const,
     cues: list.map(([atMs, sec], i) => ({ track: entry(`cue${i}`, sec, 50), at: new Date(t + atMs) })),
     desk,
@@ -511,7 +511,8 @@ describe('A timeline with a countdown', () => {
 describe('A countdown for the band alone', () => {
   const two = (n: number): string => String(n).padStart(2, '0');
   const AUX = ['/auxin/05', '/auxin/06'];
-  const bandOnly = (): DeskChange[] => [...m.BAND_ONLY.BLOCK, ...m.BAND_ONLY.OPEN];
+  const BUSES = [6, 8];
+  const bandOnly = (): DeskChange[] => { const { block, open } = m.countdownDesk(BUSES); return [...block, ...open]; };
   type Desk = InstanceType<Modules['MockConsole']>;
 
   /** The room's desk as read; its fader off 0 dB and three mute groups show a put-back is whole. */
@@ -526,7 +527,10 @@ describe('A countdown for the band alone', () => {
       desk.set(`${strip}/grp/mute`, 0b100101);
       desk.set(`${strip}/grp/dca`, 0b1000000);
     }
-    for (let n = 1; n <= 6; n += 1) desk.set(`/bus/08/mix/${two(n)}/on`, 1);
+    for (const to of BUSES) {
+      desk.set(`/bus/${two(to)}/mix/on`, 1);
+      for (let n = 1; n <= 6; n += 1) desk.set(`/bus/${two(to)}/mix/${two(n)}/on`, 1);
+    }
     desk.set('/bus/08/mix/02/level', 0.75);
     desk.clearJournal();
   }
@@ -537,7 +541,7 @@ describe('A countdown for the band alone', () => {
     return out;
   }
 
-  const countdown = (t0: number, atMs: number, sec: number, untilMs: number, desk: DeskChange[]): Plan => ({
+  const countdown = (t0: number, atMs: number, sec: number, untilMs: number, desk: () => DeskChange[]): Plan => ({
     id: 'count', name: '카운트다운', lock: { at: new Date(t0 - 500), until: new Date(t0 + untilMs) },
     parts: [{ kind: 'countdown', cues: [{ track: entry('count', sec, 70), at: new Date(t0 + atMs) }], desk }],
   });
@@ -556,7 +560,7 @@ describe('A countdown for the band alone', () => {
           { track: entry('min', 0.3, 70), at: new Date(t0 + 1000) },
           { track: entry('count', 0.5, 70), at: new Date(t0 + 2500) },
         ],
-        desk: bandOnly(),
+        desk: bandOnly,
       }],
     };
     let between: Record<string, number> = {};
@@ -581,7 +585,7 @@ describe('A countdown for the band alone', () => {
     // Note(yoochan.kim): an end is a planned instant; a start lands a few milliseconds after its own.
     assert.ok(sent.slice(n).every((message) => message.at >= count + 500 - SLACK_MS), 'put back after the count had ended');
     assert.equal(between['/auxin/05/mix/st'], 0, 'between the notices, still the band\'s alone');
-    assert.deepEqual(shown, [{ phase: 'holding', by: 'countdown', strips: ['Aux 5', 'Aux 6', 'AuxMix'] }], 'and every screen shown so');
+    assert.deepEqual(shown, [{ phase: 'holding', by: 'countdown', strips: ['Aux 5', 'Aux 6', 'Drums Mixer', 'AuxMix'] }], 'and every screen shown so');
     assert.deepEqual(await values(desk, touched), before, 'and after, the desk as it was');
     assert.deepEqual(holds.use(), { holds: [], notes: [] }, 'shown as over');
     holds.dispose();
@@ -599,7 +603,7 @@ describe('A countdown for the band alone', () => {
     let during: Record<string, number> = {};
     setTimeout(() => { void values(desk, touched).then((now) => { during = now; }); }, t0 + 1300 - Date.now());
 
-    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 0.6, 2500, bandOnly())), { ok: true });
+    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 0.6, 2500, bandOnly)), { ok: true });
     await settle(2000);
 
     const load = mpv.when('loadfile /audio/count.mp3');
@@ -610,37 +614,61 @@ describe('A countdown for the band alone', () => {
     const applied = sent.filter((message) => message.at <= sounded);
     const putBack = sent.filter((message) => message.at > sounded);
     assert.deepEqual(applied.map((message) => message.address), touched, 'all of it set, in this order, before it sounded');
-    const blocks = new Set(m.BAND_ONLY.BLOCK.map((change) => change.address));
+    const blocks = new Set(m.countdownDesk(BUSES).block.map((change) => change.address));
     const lastBlock = applied.map((message) => blocks.has(message.address)).lastIndexOf(true);
     const firstOpen = applied.findIndex((message) => !blocks.has(message.address));
     assert.ok(lastBlock < firstOpen, 'every way out shut before the way in opened');
     assert.deepEqual(putBack.map((message) => message.address), [...touched].reverse(), 'the way in closed before the ways out reopened');
     // Note(yoochan.kim): powering a sound system: shut from the output end, opened from the source, undone in reverse.
-    assert.equal(applied[0]?.address, '/bus/08/mix/01/on', 'closing starts at the output end, AuxMix\'s matrices');
+    assert.equal(applied[0]?.address, '/bus/06/mix/01/on', 'closing starts at the output end, the buses\' matrices');
     assert.equal(applied[blocks.size]?.address, '/auxin/05/grp/mute', 'opening starts at the source, the music player\'s channel');
-    assert.equal(applied.at(-1)?.address, '/bus/08/mix/on', 'AuxMix, the band\'s ears, switched on last');
+    assert.deepEqual(applied.slice(-2).map((message) => message.address), ['/bus/06/mix/on', '/bus/08/mix/on'], 'the buses the band hears switched on last');
     assert.equal(putBack[0]?.address, '/bus/08/mix/on', 'AuxMix put back first');
-    assert.equal(putBack.at(-1)?.address, '/bus/08/mix/01/on', 'the output end reopened last');
+    assert.equal(putBack.at(-1)?.address, '/bus/06/mix/01/on', 'the output end reopened last');
 
     for (const strip of AUX) {
       assert.equal(during[`${strip}/mix/st`], 0, `${strip} off the main LR`);
       assert.equal(during[`${strip}/mix/mono`], 0);
-      for (let n = 1; n <= 16; n += 1) assert.equal(during[`${strip}/mix/${two(n)}/on`], n === 8 ? 1 : 0, `${strip} send ${n}`);
+      for (let n = 1; n <= 16; n += 1) assert.equal(during[`${strip}/mix/${two(n)}/on`], BUSES.includes(n) ? 1 : 0, `${strip} send ${n}`);
+      for (const to of BUSES) assert.equal(during[`${strip}/mix/${two(to)}/level`], 0.75, `${strip} to bus ${to} at 0 dB`);
       assert.equal(during[`${strip}/grp/mute`], 0, `${strip} in no mute group`);
       assert.equal(during[`${strip}/grp/dca`], 0, `${strip} in no DCA`);
       assert.equal(during[`${strip}/mix/on`], 1, `${strip} on`);
       assert.equal(Math.abs(dbFromFader(during[`${strip}/mix/fader`]!)), 0, `${strip} at 0 dB`);
     }
-    for (let n = 1; n <= 6; n += 1) assert.equal(during[`/bus/08/mix/${two(n)}/on`], 0, `AuxMix to matrix ${n}`);
-    assert.equal(during['/bus/08/mix/st'], 0, 'AuxMix off the main LR');
-    assert.equal(during['/bus/08/mix/mono'], 0);
-    assert.equal(during['/bus/08/mix/on'], 1, 'AuxMix itself on: P16 15 follows its mute');
+    for (const to of BUSES) {
+      const strip = `/bus/${two(to)}`;
+      for (let n = 1; n <= 6; n += 1) assert.equal(during[`${strip}/mix/${two(n)}/on`], 0, `bus ${to} to matrix ${n}`);
+      assert.equal(during[`${strip}/mix/st`], 0, `bus ${to} off the main LR`);
+      assert.equal(during[`${strip}/mix/mono`], 0);
+      assert.equal(during[`${strip}/mix/on`], 1, `bus ${to} itself on: P16 15 follows AuxMix's mute`);
+    }
 
     const after = await values(desk, touched);
     assert.deepEqual(after, before, 'the desk as it was');
     assert.equal(after['/bus/08/mix/on'], 0, 'AuxMix back off, as it was left');
+    assert.equal(after['/auxin/05/mix/06/level'], 0, 'the send to the drummer back at the bottom');
     assert.equal(after['/auxin/05/grp/mute'], 0b100101, 'back in all three mute groups');
     assert.equal(after['/auxin/05/grp/dca'], 0b1000000, 'back in DCA 7');
+    holds.dispose();
+  });
+
+  test('buses chosen while a run waits are the ones its countdown goes to', async () => {
+    const { mpv, runner, desk, holds } = rig();
+    seedRoom(desk);
+    let chosen = [6, 8];
+    const t0 = Date.now();
+    let during: Record<string, number> = {};
+    setTimeout(() => { chosen = [3]; }, 200);
+    setTimeout(() => {
+      void values(desk, ['/auxin/05/mix/03/on', '/auxin/05/mix/06/on', '/auxin/05/mix/08/on']).then((now) => { during = now; });
+    }, t0 + 1200 - Date.now());
+
+    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 0.4, 1700, () => { const { block, open } = m.countdownDesk(chosen); return [...block, ...open]; })), { ok: true });
+    await settle(1600);
+
+    assert.ok(mpv.when('loadfile /audio/count.mp3') !== undefined, 'played');
+    assert.deepEqual(during, { '/auxin/05/mix/03/on': 1, '/auxin/05/mix/06/on': 0, '/auxin/05/mix/08/on': 0 });
     holds.dispose();
   });
 
@@ -650,7 +678,7 @@ describe('A countdown for the band alone', () => {
     const unreadable: DeskChange = { address: '/ch/99/mix/on', value: int(0) };
     const t0 = Date.now();
 
-    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 0.4, 1700, [...m.BAND_ONLY.BLOCK, unreadable])), { ok: true });
+    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 0.4, 1700, () => [...m.countdownDesk(BUSES).block, unreadable])), { ok: true });
     await settle(1500);
 
     assert.equal(mpv.when('loadfile /audio/count.mp3'), undefined, 'not played');
@@ -665,7 +693,7 @@ describe('A countdown for the band alone', () => {
     const before = await values(desk, touched);
     const t0 = Date.now();
 
-    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 3, 6000, bandOnly())), { ok: true });
+    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 3, 6000, bandOnly)), { ok: true });
     await settle(1300);
     assert.equal((await desk.query('/auxin/05/mix/on')).value, 1, 'sounding, the desk set');
 
@@ -691,7 +719,7 @@ describe('A countdown for the band alone', () => {
     const send = desk.send.bind(desk);
     desk.send = async (address, value) => { if (Date.now() >= stopping) restores.push(Date.now()); return send(address, value); };
 
-    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 3, 6000, bandOnly())), { ok: true });
+    assert.deepEqual(runner.startPlan(countdown(t0, 1000, 3, 6000, bandOnly)), { ok: true });
     await settle(1500);
     stopping = Date.now();
     await runner.stop();

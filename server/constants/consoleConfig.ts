@@ -1,10 +1,9 @@
 import { requireEnv, requireIntEnv } from '../utils/env.ts';
-import { auxin, bus, dcasOf, fader, mainSend, mainSt, monoSend, mtx, muteGroupsOf, off, on, sendOff, sendOn } from '../console/desk.ts';
+import { auxin, bus, mainSend, mainSt, monoSend, off, sendOff } from '../console/desk.ts';
 import type { DeskChange } from '../console/desk.ts';
 
-/** The music player's input, a linked pair, and AuxMix, the bus the band hears on their P16s. */
-const MUSIC_PLAYER = [auxin(5), auxin(6)] as const;
-const AUX_MIX = bus(8);
+/** The music player's input, a linked pair. */
+export const MUSIC_PLAYER = [auxin(5), auxin(6)] as const;
 const upTo = (count: number): number[] => Array.from({ length: count }, (_, i) => i + 1);
 
 export interface ConsoleChannel {
@@ -85,7 +84,16 @@ export const CONSOLE_CONFIG = {
   },
 
   // Note(yoochan.kim): the room's own names for strips, which a person at the desk knows them by; the rest go by the desk's.
-  STRIP_NAMES: { [AUX_MIX]: "AuxMix" } as Readonly<Record<string, string>>,
+  STRIP_NAMES: {
+    [bus(1)]: "Piano Mixer",
+    [bus(2)]: "Pastor Mtr",
+    [bus(3)]: "Vocal Mtr",
+    [bus(4)]: "Leader Mtr",
+    [bus(5)]: "Drum Mtr",
+    [bus(6)]: "Drums Mixer",
+    [bus(7)]: "Leader Mix",
+    [bus(8)]: "AuxMix",
+  } as Readonly<Record<string, string>>,
 
   /** The desk's record: every value it reports and every value sent to it, a file a day. */
   RECORD: {
@@ -105,23 +113,14 @@ export const CONSOLE_CONFIG = {
     RESTORE_RETRY_MS: 5000
   },
 
-  /** Band-only countdown: closed from the output end, opened from the source with AuxMix last, put back in reverse. */
-  BAND_ONLY: {
-    // Note(yoochan.kim): off whatever they were, so a send raised since can't carry it; output 8 (AuxMix) has no wire.
-    BLOCK: [
-      ...upTo(6).map((n) => sendOff(AUX_MIX, mtx(n))),
-      mainSend(AUX_MIX, false),
-      monoSend(AUX_MIX, false),
-      ...MUSIC_PLAYER.flatMap((strip) => [mainSend(strip, false), monoSend(strip, false)]),
-      ...MUSIC_PLAYER.flatMap((strip) => upTo(16).filter((n) => bus(n) !== AUX_MIX).map((n) => sendOff(strip, bus(n)))),
-    ] satisfies DeskChange[],
-    OPEN: [
-      // Note(yoochan.kim): out of every mute group and DCA: one engaged or pulled down would silence the band's count.
-      ...MUSIC_PLAYER.flatMap((strip) => [muteGroupsOf(strip, []), dcasOf(strip, []), on(strip)]),
-      ...MUSIC_PLAYER.flatMap((strip) => [fader(strip, 0), sendOn(strip, AUX_MIX)]),
-      // Note(yoochan.kim): P16 15 takes AuxMix before its fader but after its mute (PRE+M), so AuxMix must be on.
-      on(AUX_MIX),
-    ] satisfies DeskChange[],
+  /** Where a countdown is heard: only on the buses an admin ticks. console/countdownDesk.ts sets the desk for them. */
+  COUNTDOWN: {
+    // Note(yoochan.kim): the monitor buses. 9-16 feed the room, the PC's recording, the effects and talkback, so they are never offered.
+    BUSES: [1, 2, 3, 4, 5, 6, 7, 8],
+    // Note(yoochan.kim): AuxMix for the band's P16s, and the drummer's own mixer beside it (the user, 2026-12-26).
+    FIRST_BUSES: [6, 8],
+    // Note(yoochan.kim): what AuxMix takes the music player at; a bus that never carried it has its send at the bottom.
+    SEND_DB: 0,
   },
 
   /** Measuring the music player's output: every way out shut, then the strip muted too, put back in reverse. */

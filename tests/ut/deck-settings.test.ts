@@ -62,6 +62,36 @@ describe('The deck\'s settings and moving the volume, over the wire', () => {
     }
   });
 
+  test('the buses a countdown goes to are an admin\'s choice of the ones offered, at least one, and every screen is told', async () => {
+    const person = await admin('buses-admin');
+    const viewer = new SocketTestHelper();
+    const before = (await person.read()).countdownBuses ?? [];
+    const chosen = (list: typeof before): number[] => list.filter((entry) => entry.on).map((entry) => entry.bus);
+    try {
+      await viewer.open('buses-viewer');
+      assert.deepEqual(before.map((entry) => entry.bus), [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.equal(before.find((entry) => entry.bus === 6)?.label, 'Drums Mixer');
+
+      viewer.invoke('setCountdownBuses', { buses: [8] });
+      assert.equal(await viewer.waitForRejected('setCountdownBuses'), RejectReason.NOT_ADMIN);
+
+      const told = viewer.waitForState((patch) => patch.countdownBuses !== undefined);
+      person.invoke('setCountdownBuses', { buses: [8, 3] });
+      assert.deepEqual(chosen((await told).countdownBuses!), [3, 8]);
+
+      for (const bad of [[], [9], [6, 6], ['8'], 8, undefined]) {
+        person.invoke('setCountdownBuses', { buses: bad });
+        assert.equal(await person.waitForRejected('setCountdownBuses'), RejectReason.INVALID_VALUE);
+      }
+      assert.deepEqual(chosen((await person.read()).countdownBuses ?? []), [3, 8]);
+    } finally {
+      person.invoke('setCountdownBuses', { buses: chosen(before) });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      person.disconnect();
+      viewer.disconnect();
+    }
+  });
+
   test('a device that says hello is listed by its name as connected, and as not connected once it leaves', async () => {
     const watcher = new SocketTestHelper();
     const visitor = new SocketTestHelper();

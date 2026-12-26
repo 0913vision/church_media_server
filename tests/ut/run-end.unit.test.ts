@@ -91,7 +91,7 @@ function rig() {
   const desk = new m.MockConsole();
   const holds = new m.DeskHolds(desk, { CONFIRM_ATTEMPTS: 2, CONFIRM_GAP_MS: 5, RESTORE_RETRY_MS: 20 }, () => {}, [], testWatch());
   const runner = new m.FlowRunner(
-    player, {} as unknown as TrackLibrary, locks, notifier, new m.Clock(0), new m.MixerConsole(desk, holds), [], TIMING,
+    player, {} as unknown as TrackLibrary, locks, notifier, new m.Clock(0), new m.MixerConsole(desk, holds), () => [], TIMING,
   );
   return { mpv, player, locks, runner, notifier };
 }

@@ -371,6 +371,19 @@ export interface KnownDevice {
   connected: boolean;
 }
 
+/** One X32 bus a countdown may be heard on, and whether it is. */
+export interface CountdownBus {
+  /** The bus's number on the X32, the value to pass to setCountdownBuses */
+  bus: number;
+  /**
+   * What the room calls it, as deskUse names it: 'AuxMix' for bus 8, 'Drums Mixer' for
+   * bus 6
+   */
+  label: string;
+  /** Whether a countdown goes to it */
+  on: boolean;
+}
+
 /**
  * A volume move: to a level over a stretch of time, the way a hand slides a fader. The
  * level changes evenly along the volume's own 0-100 scale, which is the fader's shape.
@@ -959,6 +972,12 @@ export const ATTRIBUTES = {
    */
   devices: { access: 'ro' },
   /**
+   * Every X32 bus a countdown may be heard on, in the desk's order, and which it goes
+   * to: the count and its notices sound on those buses and nowhere else. Kept across
+   * restarts. Read-only: setCountdownBuses changes it.
+   */
+  countdownBuses: { access: 'ro' },
+  /**
    * Volume moves an admin keeps at hand, in the order to show them, at most 6 — each
    * run with moveVolume. Kept across restarts.
    */
@@ -1190,6 +1209,14 @@ export const COMMANDS = {
    * one was applied, and unknownTrack when the track has gone.
    */
   revertLevelMatch: { permission: 'admin' },
+  /**
+   * Choose the X32 buses a countdown is heard on, replacing the ones chosen before. It
+   * changes nothing on the desk by itself: the desk is set as a countdown's block
+   * opens and put back when the count ends. A run already going takes the change too,
+   * unless its countdown's block has opened. Refused with invalidValue for an empty
+   * list, a bus countdownBuses does not offer, or one named twice.
+   */
+  setCountdownBuses: { permission: 'admin' },
   /**
    * Set one desk note aside once a person has read it. It changes nothing on the desk.
    * Refused with invalidValue for a note that is not there.
@@ -1448,6 +1475,12 @@ export interface State {
    */
   devices: KnownDevice[];
   /**
+   * Every X32 bus a countdown may be heard on, in the desk's order, and which it goes
+   * to: the count and its notices sound on those buses and nowhere else. Kept across
+   * restarts. Read-only: setCountdownBuses changes it.
+   */
+  countdownBuses: CountdownBus[];
+  /**
    * Volume moves an admin keeps at hand, in the order to show them, at most 6 — each
    * run with moveVolume. Kept across restarts.
    */
@@ -1495,6 +1528,7 @@ export type InvokeRequest =
   | { command: 'applyLevelMatch'; args: Record<string, never> }
   | { command: 'cancelLevelMatch'; args: Record<string, never> }
   | { command: 'revertLevelMatch'; args: Record<string, never> }
+  | { command: 'setCountdownBuses'; args: { buses: number[] } }
   | { command: 'dismissDeskNote'; args: { id: string } }
   | { command: 'proveDevice'; args: { signature: string } }
   | { command: 'grantDeviceAdmin'; args: { id: string } }

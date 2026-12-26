@@ -6,6 +6,7 @@ import type { ClientToServerEventsUnsafe, DeskNote, ServerToClientEvents } from 
 import { DEVICE_CONFIG } from './constants/deviceConfig.ts';
 import { INITIAL_PLAYER_CONFIG, PLAYER_TIMING, VOLUME_MOVES } from './constants/playerConfig.ts';
 import DeckSettings from './player/DeckSettings.ts';
+import { countdownDesk } from './console/countdownDesk.ts';
 import type { DeckSettingsValues } from './player/DeckSettings.ts';
 import DeviceBook from './clients/DeviceBook.ts';
 import type { SeenDevice } from './clients/DeviceBook.ts';
@@ -134,6 +135,7 @@ class MediaServer {
       fadeInMs: restored?.fadeInMs ?? DEVICE_CONFIG.FADE_IN_MS,
       fadeOutMs: restored?.fadeOutMs ?? DEVICE_CONFIG.FADE_OUT_MS,
       volumePresets: restored?.volumePresets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
+      countdownBuses: restored?.countdownBuses ?? CONSOLE_CONFIG.COUNTDOWN.FIRST_BUSES,
     };
     let seenDevices: readonly SeenDevice[] = restored?.devices ?? [];
     const persist = (): void => stateStore.save({
@@ -192,7 +194,11 @@ class MediaServer {
     mixerConsole.onChange(() => notifier.state({ console: mixerConsole.read() }));
     const flowRunner = new FlowRunner(
       player, trackLibrary, lockCoordinator, notifier, clock, mixerConsole,
-      [...CONSOLE_CONFIG.BAND_ONLY.BLOCK, ...CONSOLE_CONFIG.BAND_ONLY.OPEN], FLOW_CONFIG.TIMING,
+      () => {
+        const { block, open } = countdownDesk(deckSettings.get().countdownBuses);
+        return [...block, ...open];
+      },
+      FLOW_CONFIG.TIMING,
     );
     this.flowRunner = flowRunner;
     const levelMatcher = new LevelMatcher(
