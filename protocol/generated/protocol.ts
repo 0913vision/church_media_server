@@ -371,6 +371,14 @@ export interface KnownDevice {
   connected: boolean;
 }
 
+/** The panel app's version for each device it is made for. */
+export interface AppVersions {
+  /** What GET /apk/phone hands out */
+  phone: AppVersion;
+  /** What GET /apk/tablet hands out */
+  tablet: AppVersion;
+}
+
 /** One X32 bus a countdown may be heard on, and whether it is. */
 export interface CountdownBus {
   /** The bus's number on the X32, the value to pass to setCountdownBuses */
@@ -412,6 +420,21 @@ export type DeskHold =
 export const DeskHoldKind = {
   HOLDING: 'holding',
   WAITING: 'waiting',
+} as const;
+
+/** One APK's version, or that the server cannot tell. */
+export type AppVersion =
+  /**
+   * The APK could not be read: the file server is out of reach, or has none. A client
+   * says nothing about updating.
+   */
+  | { kind: 'unknown' }
+  /** The version the APK states */
+  | { kind: 'known'; versionCode: number; versionName: string }
+  ;
+export const AppVersionKind = {
+  UNKNOWN: 'unknown',
+  KNOWN: 'known',
 } as const;
 
 /**
@@ -972,6 +995,13 @@ export const ATTRIBUTES = {
    */
   devices: { access: 'ro' },
   /**
+   * Which version of the panel app the server has to give, for each device it is made
+   * for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs
+   * themselves and looked at again every few minutes, so a new release needs nothing
+   * but its APK. Read-only.
+   */
+  appVersions: { access: 'ro' },
+  /**
    * Every X32 bus a countdown may be heard on, in the desk's order, and which it goes
    * to: the count and its notices sound on those buses and nowhere else. Kept across
    * restarts. Read-only: setCountdownBuses changes it.
@@ -1474,6 +1504,13 @@ export interface State {
    * forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
    */
   devices: KnownDevice[];
+  /**
+   * Which version of the panel app the server has to give, for each device it is made
+   * for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs
+   * themselves and looked at again every few minutes, so a new release needs nothing
+   * but its APK. Read-only.
+   */
+  appVersions: AppVersions;
   /**
    * Every X32 bus a countdown may be heard on, in the desk's order, and which it goes
    * to: the count and its notices sound on those buses and nowhere else. Kept across

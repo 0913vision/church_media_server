@@ -271,6 +271,12 @@ class KnownDevice(TypedDict):
     connected: bool  # Whether it is connected now
 
 
+class AppVersions(TypedDict):
+    """The panel app's version for each device it is made for."""
+    phone: AppVersion  # What GET /apk/phone hands out
+    tablet: AppVersion  # What GET /apk/tablet hands out
+
+
 class CountdownBus(TypedDict):
     """One X32 bus a countdown may be heard on, and whether it is."""
     bus: float  # The bus's number on the X32, the value to pass to setCountdownBuses
@@ -321,6 +327,25 @@ setting it changed goes back to what it held before, whatever anyone moved
 meanwhile.
 """
 DeskHold = DeskHoldHolding | DeskHoldWaiting
+
+
+class AppVersionUnknown(TypedDict):
+    """
+    The APK could not be read: the file server is out of reach, or has none. A
+    client says nothing about updating.
+    """
+    kind: Literal["unknown"]
+
+
+class AppVersionKnown(TypedDict):
+    """The version the APK states"""
+    kind: Literal["known"]
+    versionCode: float  # The number Android orders releases by. An app whose own is lower has an update waiting.
+    versionName: str  # What to show a person, e.g. '1.5.1'
+
+
+"""One APK's version, or that the server cannot tell."""
+AppVersion = AppVersionUnknown | AppVersionKnown
 
 
 class TrackRoleMusic(TypedDict):
@@ -833,6 +858,7 @@ class State(TypedDict):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
@@ -862,6 +888,7 @@ class StatePatch(TypedDict, total=False):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
@@ -1303,6 +1330,7 @@ ATTRIBUTES: dict[str, dict] = {
     "fadeInMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "fadeOutMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "devices": {"access": "ro"},
+    "appVersions": {"access": "ro"},
     "countdownBuses": {"access": "ro"},
     "volumePresets": {"access": "rw", "permission": "admin"},
 }

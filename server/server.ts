@@ -46,6 +46,9 @@ import NtpServer from './clock/NtpServer.ts';
 import { createTimeDoor } from './clock/timeDoor.ts';
 import { createMockView } from './console/mockView.ts';
 import { serveApk } from './update/apkProxy.ts';
+import AppVersions from './update/AppVersions.ts';
+import { requestApk } from './update/fileServer.ts';
+import { APK_CONFIG } from './constants/apkConfig.ts';
 import { registerHandlers } from './handlers/index.ts';
 import type { ServerDeps } from './deps.ts';
 import { requireEnv, requireIntEnv } from './utils/env.ts';
@@ -64,6 +67,7 @@ class MediaServer {
   private levelMatcher: LevelMatcher | null = null;
   private ntpServer: NtpServer | null = null;
   private quietGuard: QuietGuard | null = null;
+  private appVersions: AppVersions | null = null;
 
   start(): void {
     log.info('server', null, 'Socket is initializing');
@@ -225,6 +229,11 @@ class MediaServer {
       () => flowRunner.ownsDeck() || levelMatcher.ownsDeck(), PLAYER_TIMING,
     );
 
+    const appVersions: AppVersions = new AppVersions(
+      requestApk, () => notifier.state({ appVersions: appVersions.read() }), APK_CONFIG.VERSIONS,
+    );
+    this.appVersions = appVersions;
+
     const deps: ServerDeps = {
       notifier,
       player,
@@ -242,6 +251,7 @@ class MediaServer {
       levelMatcher,
       deckSettings,
       devices,
+      appVersions,
       connections,
     };
 
@@ -308,6 +318,10 @@ class MediaServer {
     if (this.ntpServer) {
       this.ntpServer.dispose();
       this.ntpServer = null;
+    }
+    if (this.appVersions) {
+      this.appVersions.dispose();
+      this.appVersions = null;
     }
     if (this.pingInterval) {
       clearInterval(this.pingInterval);

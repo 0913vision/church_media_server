@@ -7,5 +7,9 @@ export const APK_CONFIG = {
   FILE_IDS: {
     phone: 'lovelight_music_player',
     tablet: 'lovelight_music_player_tablet'
+  },
+  VERSIONS: {
+    CHECK_INTERVAL_MS: 5 * 60_000,
+    REQUEST_TIMEOUT_MS: 60_000
   }
 } as const;

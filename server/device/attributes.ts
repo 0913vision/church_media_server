@@ -374,6 +374,10 @@ export const ATTRIBUTE_IMPL: Record<AttributeName, AttributeSpec> = {
     read: (deps) => deps.devices.list(),
   },
 
+  appVersions: {
+    read: (deps) => deps.appVersions.read(),
+  },
+
   countdownBuses: {
     read: (deps) => countdownBuses(deps.deckSettings.get().countdownBuses),
   },

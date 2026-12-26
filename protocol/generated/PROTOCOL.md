@@ -59,6 +59,7 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
 | `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
+| `appVersions` | `AppVersions` | 읽기 전용 | — | Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only. |
 | `countdownBuses` | `CountdownBus[]` | 읽기 전용 | — | Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it. |
 | `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts. |
 
@@ -546,6 +547,15 @@ A device that has connected to this server, like a router's list of clients: one
 | `firstSeen` | `string` | Instant it first connected |
 | `lastSeen` | `string` | Instant it last connected or left |
 | `connected` | `boolean` | Whether it is connected now |
+
+### AppVersions
+
+The panel app's version for each device it is made for.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `phone` | `AppVersion` | What GET /apk/phone hands out |
+| `tablet` | `AppVersion` | What GET /apk/tablet hands out |
 
 ### CountdownBus
 
