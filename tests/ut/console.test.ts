@@ -76,11 +76,14 @@ describe('Console readback', () => {
   });
 
   // Note(yoochan.kim): the mute group and masters are never read back, so this pins what a client sees.
-  test('initializing the console leaves every input a service starts with on, and 외부입력 as it was', async () => {
+  test('initializing the console leaves every input a service starts with on, and 외부입력 off at −∞', async () => {
     const admin = new SocketTestHelper();
     try {
       await admin.open('console-probe');
-      await mockDesk('set', { address: EXT.CHANNELS[0].ON_ADDRESS, value: CONSOLE_CONFIG.OSC_VALUES.MUTE });
+      for (const channel of EXT.CHANNELS) {
+        await mockDesk('set', { address: channel.ON_ADDRESS, value: CONSOLE_CONFIG.OSC_VALUES.UNMUTE });
+        await mockDesk('set', { address: channel.FADER_ADDRESS, value: 0.75 });
+      }
 
       const authed = admin.waitForState((patch) => patch.isAdmin !== undefined);
       admin.invoke('authenticate', { password: TEST_ADMIN_PASSWORD });
@@ -97,7 +100,9 @@ describe('Console readback', () => {
 
       await new Promise((resolve) => setTimeout(resolve, CONSOLE_CONFIG.INITIALIZE.MAIN.DELAY_MS + 200));
       const ext = (await admin.read()).console!.find((input) => input.id === EXT.ID)!;
-      assert.ok(ext.state.kind === 'read' && !ext.state.on, 'x32 초기화 left 외부입력 alone');
+      assert.deepEqual(ext.state, { kind: 'read', on: false, db: -90 });
+      const desk = (await mockSnapshot()).inputs.find((input) => input.id === EXT.ID)!;
+      assert.deepEqual(desk.channels.map((channel) => [channel.on, channel.fader.db]), [[false, -90], [false, -90]]);
     } finally {
       admin.disconnect();
     }

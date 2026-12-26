@@ -137,11 +137,12 @@ export async function startFakeMediaServer(options = {}) {
   const fadeInMs = options.fadeInMs ?? 2000;
   const fadeOutMs = options.fadeOutMs ?? 2500;
 
-  /** The desk: whether it answers, whether the server holds part of it, and each input's switch as it last answered. */
-  const desk = { answering: true, held: false, on: Object.fromEntries(INPUTS.map((input) => [input.id, false])) };
+  /** The desk: whether it answers, whether the server holds part of it, and each input's switch and level as it last answered. */
+  const desk = { answering: true, held: false, on: Object.fromEntries(INPUTS.map((input) => [input.id, false])),
+    db: Object.fromEntries(INPUTS.map((input) => [input.id, input.nominalDb])) };
   const consoleNow = () => INPUTS.map(({ atStart, ...input }) => ({
     ...structuredClone(input),
-    state: desk.answering ? { kind: 'read', on: desk.on[input.id], db: input.nominalDb } : { kind: 'unknown' },
+    state: desk.answering ? { kind: 'read', on: desk.on[input.id], db: desk.db[input.id] } : { kind: 'unknown' },
   }));
 
   const state = {
@@ -429,14 +430,19 @@ export async function startFakeMediaServer(options = {}) {
       return null;
     },
     // As on the server: anyone the gate lets through; refused before anything reaches the desk, held or switched off
-    // (every input unknown), and never kept for later; otherwise silent. Each input a service starts with switched on
-    // and its fader put back (외부입력 left as it is), the mute group, the matrix, then the main.
+    // (every input unknown), and never kept for later; otherwise silent. 외부입력 switched off and at −∞, each input
+    // a service starts with switched on and its fader put back, the mute group, the matrix, then the main.
     async initializeConsole(_args, socket) {
       if (state.adminLock && !isAdmin(socket)) return 'adminLocked';
       if (desk.held) return 'consoleHeld';
       if (!desk.answering) return 'consoleSilent';
+      for (const input of INPUTS.filter((candidate) => !candidate.atStart)) {
+        desk.on[input.id] = false;
+        desk.db[input.id] = -90;
+      }
       for (const input of INPUTS.filter((candidate) => candidate.atStart)) {
         desk.on[input.id] = true;
+        desk.db[input.id] = input.nominalDb;
         tell({ console: consoleNow() });
         await sleep(INPUT_STEP_MS);
       }

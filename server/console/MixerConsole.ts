@@ -17,7 +17,7 @@ function inputAddresses(inputId: string): string[] {
 }
 
 const INITIALIZE_ADDRESSES = [
-  ...CONSOLE_CONFIG.INPUTS.filter((input) => input.AT_SERVICE_START).flatMap((input) => inputAddresses(input.ID)),
+  ...CONSOLE_CONFIG.INPUTS.flatMap((input) => inputAddresses(input.ID)),
   MUTE_GROUP_ADDRESS,
   MATRIX.ADDRESS,
   MATRIX.ON_ADDRESS,

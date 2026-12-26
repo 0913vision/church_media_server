@@ -20,7 +20,7 @@ export interface ConsoleInputConfig {
   CHANNELS: readonly ConsoleChannel[];
   /** A person may set its level (setConsoleInputLevel), each channel kept at its own distance from the first. */
   ADJUSTABLE: boolean;
-  /** Switched on and put back to its level by x32 초기화 (initializeConsole). */
+  /** What x32 초기화 (initializeConsole) does with it: on at its level, or muted with its faders at −∞. */
   AT_SERVICE_START: boolean;
 }
 
@@ -68,12 +68,12 @@ export const CONSOLE_CONFIG = {
         { ON_ADDRESS: "/auxin/04/mix/on", FADER_ADDRESS: "/auxin/04/mix/fader", FADER_DB: 0.0 }
       ],
       ADJUSTABLE: true,
-      // Note(yoochan.kim): x32 초기화 stays as it was (the user's ask was a volume, 2026-12-18).
+      // Note(yoochan.kim): a service starts with it muted and at −∞ (the user, 2026-12-26).
       AT_SERVICE_START: false,
     }
   ] as const satisfies readonly ConsoleInputConfig[],
 
-  /** Service start: inputs up, mute group 1 released, masters unmuted at the room's levels, each levelled first. */
+  /** Service start: 외부입력 closed, the other inputs up, mute group 1 released, masters unmuted at the room's levels, each levelled first. */
   INITIALIZE: {
     MUTE_GROUP_ADDRESS: "/config/mute/1",
     MUTE_GROUP_RELEASED: 0,

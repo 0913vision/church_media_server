@@ -269,7 +269,12 @@ class X32Console implements ConsoleDevice {
   async initialize(): Promise<void> {
     const { MUTE_GROUP_ADDRESS, MUTE_GROUP_RELEASED, MATRIX, MAIN } = CONSOLE_CONFIG.INITIALIZE;
 
-    const { UNMUTE: OPEN } = CONSOLE_CONFIG.OSC_VALUES;
+    const { UNMUTE: OPEN, MUTE: CLOSED } = CONSOLE_CONFIG.OSC_VALUES;
+    // Note(yoochan.kim): closed before anything opens, the mute first so its fader coming down is not heard.
+    for (const input of INPUTS.filter((candidate) => !candidate.AT_SERVICE_START)) {
+      for (const channel of input.CHANNELS) await this.sendOscCommand(channel.ON_ADDRESS, CLOSED);
+      for (const channel of input.CHANNELS) await this.sendOscCommand(channel.FADER_ADDRESS, faderFromDb(-90));
+    }
     for (const input of INPUTS.filter((candidate) => candidate.AT_SERVICE_START)) await this.enable(input.ID);
     await this.sendOscCommand(MUTE_GROUP_ADDRESS, MUTE_GROUP_RELEASED);
     // Note(yoochan.kim): level first, then open: a master unmuted at an old level is a room hearing that level.

@@ -209,6 +209,11 @@ class MockConsole implements ConsoleDevice {
 
   async initialize(): Promise<void> {
     log.info('mockConsole', null, 'Initializing console');
+    // Note(yoochan.kim): closed before anything opens, told with the first input switched on.
+    for (const input of INPUTS.filter((candidate) => !candidate.AT_SERVICE_START)) {
+      for (const channel of input.CHANNELS) this.write(channel.ON_ADDRESS, MUTE, 'server');
+      for (const channel of input.CHANNELS) this.write(channel.FADER_ADDRESS, faderFromDb(-90), 'server');
+    }
     for (const input of INPUTS.filter((candidate) => candidate.AT_SERVICE_START)) await this.enable(input.ID);
 
     this.write(MUTE_GROUP_ADDRESS, MUTE_GROUP_RELEASED, 'server');

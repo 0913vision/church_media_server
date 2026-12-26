@@ -206,9 +206,11 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
   it, fading a person's song out, loading the first track: `deckHeld` is told then, `deck` only as it sounds). So a
   key for one song checks `deck.source === 'song' && song === id` and that no run holds the deck.
 - **x32 초기화** (the app's own, a two-finger hold and [네]): `invoke {command: 'initializeConsole', args: {}}`, open to
-  anyone the gate lets through. It switches on 음악 재생기 (aux in 5) and 목사님 마이크 (ch 1 and 2) and puts their
-  faders back (0, −2.5 and +3.5 dB), releases mute group 1, sets matrix 1 to −9 dB and on, then 500 ms later the main
-  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk, 외부입력 (aux in 3/4) included. Refused at
+  anyone the gate lets through. It switches 외부입력 (`ext`, aux in 3/4) off with its faders at
+  −∞, then 음악 재생기 (`aux`, aux in 5) and 목사님 마이크 (`mic`, ch 1 and 2) on with their faders back (0, −2.5 and
+  +3.5 dB), releases mute group 1, sets matrix 1 to −9 dB and on, then 500 ms later the main
+  LR to +0.7 dB and on, about 0.6 s in all; nothing else on the desk. Afterwards `console` reads `aux` and `mic` on and `ext` off, told
+  only if that is a change, so judge it by the reading and not by a patch arriving. Refused at
   once, before anything is sent, with
   `adminLocked` (gate on, not admin), then `consoleHeld` (a countdown or a level measurement holds part of it), then
   `consoleSilent` (the X32 is not answering). Otherwise nothing answers: `console` is the only sign, told when the

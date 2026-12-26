@@ -23,10 +23,14 @@ describe('Mock desk', () => {
 
     for (const input of CONSOLE_CONFIG.INPUTS) {
       for (const channel of input.CHANNELS) {
-        const sent = addresses.includes(channel.ON_ADDRESS) || addresses.includes(channel.FADER_ADDRESS);
-        assert.equal(sent, input.AT_SERVICE_START, `${channel.ON_ADDRESS} ${sent ? 'was' : 'was never'} sent`);
+        const switched = journal.findIndex((message) => message.address === channel.ON_ADDRESS);
+        const levelled = journal.findIndex((message) => message.address === channel.FADER_ADDRESS);
+        assert.ok(switched >= 0 && levelled > switched, `${channel.ON_ADDRESS} was not switched, then levelled`);
+        assert.equal(journal[switched]!.value, input.AT_SERVICE_START ? 1 : 0, channel.ON_ADDRESS);
+        if (!input.AT_SERVICE_START) assert.equal(journal[levelled]!.value, 0, `${channel.FADER_ADDRESS} is not at −∞`);
       }
     }
+    assert.equal(journal[0]!.value, 0, 'what is closed is closed before anything opens');
     assert.ok(addresses.indexOf(MUTE_GROUP_ADDRESS) < addresses.indexOf(MATRIX.ADDRESS));
     // Note(yoochan.kim): a master is levelled before it is opened, and the main is opened last of all.
     assert.ok(addresses.indexOf(MATRIX.ADDRESS) < addresses.indexOf(MATRIX.ON_ADDRESS));
@@ -76,9 +80,8 @@ describe('Mock desk', () => {
     await desk.initialize();
     const sent = desk.snapshot().journal.length - beforeRun;
     const channels = CONSOLE_CONFIG.INPUTS
-      .filter((input) => input.AT_SERVICE_START)
       .reduce((count, input) => count + input.CHANNELS.length, 0);
-    // Note(yoochan.kim): every channel on and levelled, the mute group, then each master levelled and opened.
+    // Note(yoochan.kim): every channel switched and levelled, the mute group, then each master levelled and opened.
     assert.equal(sent, channels * 2 + 5, 'every step of a run is its own line');
   });
 
