@@ -25,8 +25,11 @@ export const DEVICE_CONFIG = {
   FADE_IN_MS: 2000,
   // Note(yoochan.kim): longer than the rise, also picked by ear and also to be heard again in the room.
   FADE_OUT_MS: 2500,
-  // Note(yoochan.kim): where a fade in starts to be heard and a fade out stops being heard.
+  // Note(yoochan.kim): under the level, where a fade in starts to be heard and a fade out goes down to at least.
   FADE_EDGE_DB: -25,
+  // Note(yoochan.kim): under the file's own level, where a fade out stops being heard: 25 dB under a loud level was cut off
+  // still sounding (78 went to -31.6 dB, as loud as a song at 31; the user heard it in the room, 2026-12-25).
+  FADE_OUT_SILENT_DB: -60,
   // Note(yoochan.kim): a 2s rise from -25 dB moves 0.7 dB a step at this rate, too little to hear as stairs.
   FADE_STEP_MS: 50
 } as const;

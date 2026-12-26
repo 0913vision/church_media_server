@@ -174,7 +174,7 @@ class MediaServer {
       mute: initialConfig.muted,
       at: 'every song at its beginning',
       fadeIn: `${deckValues.fadeInMs}ms from ${DEVICE_CONFIG.FADE_EDGE_DB} dB`,
-      fadeOut: `${deckValues.fadeOutMs}ms to ${DEVICE_CONFIG.FADE_EDGE_DB} dB`,
+      fadeOut: `${deckValues.fadeOutMs}ms to ${DEVICE_CONFIG.FADE_OUT_SILENT_DB} dB`,
     });
 
     const adminSessionManager = new AdminSessionManager();

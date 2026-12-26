@@ -4,7 +4,7 @@ import type { SongId } from '../constants/songs.ts';
 import { log } from '../utils/logger.ts';
 import { errorMessage } from '../utils/errors.ts';
 import type { AudioOutput } from './AudioOutput.ts';
-import { dbFromLevel, fadeInDb, fadeOutDb, mpvVolumeFromDb } from './loudness.ts';
+import { dbFromLevel, fadeInDb, fadeOutDb, fadeOutEdgeDb, mpvVolumeFromDb } from './loudness.ts';
 
 class AudioDevice implements AudioOutput {
   private readonly playlist: Record<SongId, string>;
@@ -107,13 +107,14 @@ class AudioDevice implements AudioOutput {
   }
 
   /** The level is read every step, so one moved during a fade is the one it lands on. */
-  private async fadeAlong(curve: typeof fadeInDb, durationMs: number): Promise<void> {
+  private async fadeAlong(curve: typeof fadeInDb, durationMs: number, edgeDb: (levelDb: number) => number): Promise<void> {
     const step = DEVICE_CONFIG.FADE_STEP_MS;
     let t = 0;
     while (t + step < durationMs) {
       t += step;
       await this.delay(step);
-      this.setDb(dbFromLevel(this.level) + curve(t, durationMs, DEVICE_CONFIG.FADE_EDGE_DB));
+      const levelDb = dbFromLevel(this.level);
+      this.setDb(levelDb + curve(t, durationMs, edgeDb(levelDb)));
     }
     await this.delay(durationMs - t);
   }
@@ -127,7 +128,8 @@ class AudioDevice implements AudioOutput {
       this.mpv.setProperty("pause", "yes");
       return;
     }
-    await this.fadeAlong(fadeOutDb, durationMs);
+    await this.fadeAlong(fadeOutDb, durationMs, (levelDb) =>
+      fadeOutEdgeDb(levelDb, DEVICE_CONFIG.FADE_EDGE_DB, DEVICE_CONFIG.FADE_OUT_SILENT_DB));
     this.mpv.setProperty("pause", "yes");
     this.setDb(dbFromLevel(this.level));
   }
@@ -141,7 +143,7 @@ class AudioDevice implements AudioOutput {
     this.setDb(dbFromLevel(this.level) + fadeInDb(0, durationMs, DEVICE_CONFIG.FADE_EDGE_DB));
     this.mpv.setProperty("pause", "no");
     onSounding?.();
-    await this.fadeAlong(fadeInDb, durationMs);
+    await this.fadeAlong(fadeInDb, durationMs, () => DEVICE_CONFIG.FADE_EDGE_DB);
     this.setDb(dbFromLevel(this.level));
   }
 

@@ -2,7 +2,7 @@ import { test, describe, before } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { MuteState, PlaybackState } from '../../server/protocol.ts';
 import type MpvClient from '../../server/hardware/MpvClient.ts';
-import { dbFromLevel, fadeInDb, fadeOutDb, mpvVolumeFromDb } from '../../server/hardware/loudness.ts';
+import { dbFromLevel, fadeInDb, fadeOutDb, fadeOutEdgeDb, mpvVolumeFromDb } from '../../server/hardware/loudness.ts';
 
 // Note(yoochan.kim): the device and player read env-backed config at module load, so they are loaded once it is set.
 type PlayerCtor = typeof import('../../server/player/Player.ts').default;
@@ -221,7 +221,8 @@ describe('Pressing play', () => {
     const paused = mpv.calls.indexOf('pause=yes');
     const curve = fadeDb(mpv.calls.slice(0, paused));
     assert.strictEqual(curve.length, FADE_OUT_MS / STEP_MS - 1);
-    curve.forEach((db, i) => near(db, fadeOutDb((i + 1) * STEP_MS, FADE_OUT_MS, EDGE_DB), `${(i + 1) * STEP_MS}ms`));
+    const edge = fadeOutEdgeDb(dbFromLevel(LEVEL), EDGE_DB, -60);
+    curve.forEach((db, i) => near(db, fadeOutDb((i + 1) * STEP_MS, FADE_OUT_MS, edge), `${(i + 1) * STEP_MS}ms`));
     assert.ok(curve.at(-1)! < -60, `out of hearing before it stops (${curve.at(-1)!.toFixed(1)} dB)`);
     near(fadeDb(mpv.calls.slice(paused))[0]!, 0, 'the level after');
   });

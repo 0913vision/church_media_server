@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import { strict as assert } from 'node:assert';
 import {
-  FLOOR_DB, dbFromLevel, levelFromDb, mpvVolumeFromDb, dbFromCubicLevel, fadeInDb, fadeOutDb,
+  FLOOR_DB, dbFromLevel, levelFromDb, mpvVolumeFromDb, dbFromCubicLevel, fadeInDb, fadeOutDb, fadeOutEdgeDb,
 } from '../../server/hardware/loudness.ts';
 
 const near = (actual: number, expected: number, what: string): void => {
@@ -69,6 +69,12 @@ describe('A fade as people hear it', () => {
       });
     }
   }
+
+  test('a fade out runs down to the same silence from a loud level, and no less far from a quiet one', () => {
+    for (const level of [100, 78, 50]) near(dbFromLevel(level) + fadeOutEdgeDb(dbFromLevel(level), -25, -60), -60, `level ${level}`);
+    assert.equal(fadeOutEdgeDb(dbFromLevel(10), -25, -60), -25);
+    assert.equal(fadeOutEdgeDb(dbFromLevel(0), -25, -60), -25);
+  });
 
   test('a fade out is a fade in run backwards', () => {
     for (let t = 0; t <= 2000; t += 50) {

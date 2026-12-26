@@ -49,6 +49,11 @@ export function fadeInDb(t: number, durationMs: number, startDb: number): number
   return startDb * (1 - (t - quick) / (durationMs - quick));
 }
 
+/** How far under the level a fade out runs before its quick end: startDb, or further from a loud level, to silentDb. */
+export function fadeOutEdgeDb(levelDb: number, startDb: number, silentDb: number): number {
+  return Math.min(startDb, silentDb - levelDb);
+}
+
 export function fadeOutDb(t: number, durationMs: number, startDb: number): number {
   return fadeInDb(durationMs - t, durationMs, startDb);
 }
