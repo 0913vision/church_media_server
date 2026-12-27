@@ -581,7 +581,7 @@ export type ChatMessage =
   /** Written on the device. */
   | { from: 'device'; id: string; text: string; at: string; confirmed: boolean }
   /** Written in the broadcast room, on any admin's screen. */
-  | { from: 'room'; id: string; text: string; at: string }
+  | { from: 'room'; id: string; text: string; at: string; confirmed: boolean }
   ;
 export const ChatMessageKind = {
   DEVICE: 'device',
@@ -1142,7 +1142,7 @@ export const ATTRIBUTES = {
    * What this connection's device and the broadcast room have written to each other.
    * Per-connection, so it is only ever sent to the device whose chat it is. Messages
    * are kept 30 days, across restarts, the last 300 of each device. Read-only:
-   * sendChat adds to it.
+   * sendChat adds to it, confirmOwnChat marks what was read.
    */
   chat: { access: 'ro' },
   /**
@@ -1474,10 +1474,19 @@ export const COMMANDS = {
    */
   sendChatTo: { permission: 'admin' },
   /**
-   * Tell a device that its messages have been seen, up to and including one. Naming
-   * the last one on the screen keeps a message that arrives as it is pressed from
-   * counting as seen. Refused with invalidValue for a message that is not in the
-   * device's thread or is not the device's own.
+   * Tell the broadcast room that this device's person has read its messages, up to and
+   * including one. Sent by itself while the conversation is open on the screen; nobody
+   * presses for it. Refused with invalidValue for a message that is not in the
+   * device's thread or is not the broadcast room's, or a connection whose chat is
+   * unidentified.
+   */
+  confirmOwnChat: { permission: 'any' },
+  /**
+   * Tell a device that its messages have been read, up to and including one. Sent by
+   * itself while the conversation is open on the screen; nobody presses for it. Naming
+   * the last one on the screen keeps a message that arrives meanwhile from counting as
+   * read. Refused with invalidValue for a message that is not in the device's thread
+   * or is not the device's own.
    */
   confirmChat: { permission: 'admin' },
   /**
@@ -1716,7 +1725,7 @@ export interface State {
    * What this connection's device and the broadcast room have written to each other.
    * Per-connection, so it is only ever sent to the device whose chat it is. Messages
    * are kept 30 days, across restarts, the last 300 of each device. Read-only:
-   * sendChat adds to it.
+   * sendChat adds to it, confirmOwnChat marks what was read.
    */
   chat: OwnChat;
   /**
@@ -1809,6 +1818,7 @@ export type InvokeRequest =
   | { command: 'forgetDevice'; args: { id: string } }
   | { command: 'sendChat'; args: { id: string; text: string } }
   | { command: 'sendChatTo'; args: { device: string; id: string; text: string } }
+  | { command: 'confirmOwnChat'; args: { upTo: string } }
   | { command: 'confirmChat'; args: { device: string; upTo: string } }
   | { command: 'dismissChat'; args: { device: string; upTo: string } }
   | { command: 'moveVolume'; args: { move: VolumeMove } }

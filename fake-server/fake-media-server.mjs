@@ -174,7 +174,7 @@ export async function startFakeMediaServer(options = {}) {
   const attributes = [...Object.keys(state), 'isAdmin', 'chat', 'roomChat'];
   const commands = [
     'proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole', 'sendChat', 'sendChatTo', 'confirmChat',
-    'dismissChat',
+    'confirmOwnChat', 'dismissChat',
   ];
 
   /** Device id → { device, name, offDashboard, messages }, the one written in last at the end */
@@ -224,7 +224,7 @@ export async function startFakeMediaServer(options = {}) {
   function addMessage(known, message) {
     const thread = threads.get(known.id) ?? { device: known.id, name: known.name, offDashboard: false, messages: [] };
     thread.name = known.name;
-    if (message.from === 'room') confirm(thread, thread.messages.length);
+    if (message.from === 'room') confirm(thread, 'device', thread.messages.length);
     if (!thread.messages.some((kept) => kept.from === message.from && kept.id === message.id)) {
       thread.messages.push(message);
       if (message.from === 'device') thread.offDashboard = false;
@@ -234,8 +234,8 @@ export async function startFakeMediaServer(options = {}) {
     tellChat(known.id);
   }
 
-  function confirm(thread, count) {
-    for (const message of thread.messages.slice(0, count)) if (message.from === 'device') message.confirmed = true;
+  function confirm(thread, from, count) {
+    for (const message of thread.messages.slice(0, count)) if (message.from === from) message.confirmed = true;
   }
 
   function device(id, name, hasKey, showsChat = false) {
@@ -513,15 +513,23 @@ export async function startFakeMediaServer(options = {}) {
       const draft = asDraft(args);
       const known = devices.get(args.device);
       if (!draft || !known?.showsChat) return 'invalidValue';
-      addMessage(known, { from: 'room', ...draft, at: formatInstant(new Date()) });
+      addMessage(known, { from: 'room', ...draft, at: formatInstant(new Date()), confirmed: false });
       return null;
     },
     async confirmChat(args) {
       const thread = threads.get(args.device);
       const last = thread?.messages.findIndex((message) => message.from === 'device' && message.id === args.upTo) ?? -1;
       if (last < 0) return 'invalidValue';
-      confirm(thread, last + 1);
+      confirm(thread, 'device', last + 1);
       tellChat(args.device);
+      return null;
+    },
+    async confirmOwnChat(args, socket) {
+      const thread = socket.data.proven ? threads.get(socket.data.deviceId) : undefined;
+      const last = thread?.messages.findIndex((message) => message.from === 'room' && message.id === args.upTo) ?? -1;
+      if (last < 0) return 'invalidValue';
+      confirm(thread, 'room', last + 1);
+      tellChat(socket.data.deviceId);
       return null;
     },
     async dismissChat(args) {

@@ -59,7 +59,7 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
 | `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
-| `chat` | `OwnChat` | 읽기 전용 | — | What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it. |
+| `chat` | `OwnChat` | 읽기 전용 | — | What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it, confirmOwnChat marks what was read. |
 | `roomChat` | `RoomChat` | 읽기 전용 | — | Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo, confirmChat and dismissChat change it. |
 | `appVersions` | `AppVersions` | 읽기 전용 | — | Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only. |
 | `contact` | `ContactOnDuty` | 읽기 전용 | — | Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it. |
@@ -376,11 +376,21 @@ Write to one device from the broadcast room, whether it wrote first or not. Ever
 | `id` | `string` | An id the client makes, new for each message, such as a UUID |
 | `text` | `string` |  |
 
+### `confirmOwnChat`
+
+권한: any
+
+Tell the broadcast room that this device's person has read its messages, up to and including one. Sent by itself while the conversation is open on the screen; nobody presses for it. Refused with invalidValue for a message that is not in the device's thread or is not the broadcast room's, or a connection whose chat is unidentified.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `upTo` | `string` | Id of the last message read |
+
 ### `confirmChat`
 
 권한: admin
 
-Tell a device that its messages have been seen, up to and including one. Naming the last one on the screen keeps a message that arrives as it is pressed from counting as seen. Refused with invalidValue for a message that is not in the device's thread or is not the device's own.
+Tell a device that its messages have been read, up to and including one. Sent by itself while the conversation is open on the screen; nobody presses for it. Naming the last one on the screen keeps a message that arrives meanwhile from counting as read. Refused with invalidValue for a message that is not in the device's thread or is not the device's own.
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |

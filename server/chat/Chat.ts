@@ -41,18 +41,18 @@ class Chat {
     this.add(device, { from: 'device', ...draft, at: formatInstant(this.now()), confirmed: false });
   }
 
-  /** Note(yoochan.kim): an answer confirms what it answers, so nobody has to press 확인 as well. */
+  /** Note(yoochan.kim): an answer counts as having read what it answers. */
   fromRoom(device: { id: string; name: string }, draft: Draft): void {
-    this.confirm(device.id, () => true);
-    this.add(device, { from: 'room', ...draft, at: formatInstant(this.now()) });
+    this.confirm(device.id, 'device', () => true);
+    this.add(device, { from: 'room', ...draft, at: formatInstant(this.now()), confirmed: false });
   }
 
-  /** Confirms a device's messages up to the one a person saw last. False when that one is not in the thread. */
-  confirmUpTo(device: string, id: string): boolean {
+  /** Confirms what one side wrote, up to the message the other read last. False when that one is not in the thread. */
+  confirmUpTo(device: string, from: ChatMessage['from'], id: string): boolean {
     const messages = this.threads.find((thread) => thread.device === device)?.messages ?? [];
-    const last = messages.findIndex((message) => message.from === 'device' && message.id === id);
+    const last = messages.findIndex((message) => message.from === from && message.id === id);
     if (last < 0) return false;
-    this.confirm(device, (index) => index <= last);
+    this.confirm(device, from, (index) => index <= last);
     this.save();
     return true;
   }
@@ -69,9 +69,9 @@ class Chat {
     return true;
   }
 
-  private confirm(device: string, seen: (index: number) => boolean): void {
+  private confirm(device: string, from: ChatMessage['from'], seen: (index: number) => boolean): void {
     this.threads.find((thread) => thread.device === device)?.messages.forEach((message, index) => {
-      if (message.from === 'device' && seen(index)) message.confirmed = true;
+      if (message.from === from && seen(index)) message.confirmed = true;
     });
   }
 
@@ -105,8 +105,12 @@ class Chat {
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
       if (Array.isArray(parsed) && parsed.every(isThread)) {
-        // Note(yoochan.kim): a file from before chats could be taken off the dashboard does not say.
-        return parsed.map((thread) => ({ ...thread, offDashboard: thread.offDashboard === true }));
+        // Note(yoochan.kim): an older file says neither what is off the dashboard nor what a device has read.
+        return parsed.map((thread) => ({
+          ...thread,
+          offDashboard: thread.offDashboard === true,
+          messages: thread.messages.map((message) => ({ ...message, confirmed: message.confirmed === true })),
+        }));
       }
       throw new Error('not a list of threads');
     } catch (error) {

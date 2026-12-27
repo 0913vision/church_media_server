@@ -484,7 +484,7 @@ ChatMessageDevice = TypedDict("ChatMessageDevice", {
     "id": "str",  # The id the device sent it under
     "text": "str",
     "at": "str",  # Instant it reached the server
-    "confirmed": "bool",  # Whether someone in the broadcast room has seen it: they confirmed it or wrote back
+    "confirmed": "bool",  # Whether the broadcast room has read it: a screen there had the conversation open (confirmChat), or wrote back
 })
 
 
@@ -494,6 +494,7 @@ ChatMessageRoom = TypedDict("ChatMessageRoom", {
     "id": "str",  # The id the screen sent it under
     "text": "str",
     "at": "str",  # Instant it reached the server
+    "confirmed": "bool",  # Whether the device has read it: it had the conversation open (confirmOwnChat). Stays false for an app that does not say
 })
 
 
@@ -1001,7 +1002,7 @@ class State(TypedDict):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
-    chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
+    chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it, confirmOwnChat marks what was read.
     roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo, confirmChat and dismissChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     contact: ContactOnDuty  # Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.
@@ -1035,7 +1036,7 @@ class StatePatch(TypedDict, total=False):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
-    chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
+    chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it, confirmOwnChat marks what was read.
     roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo, confirmChat and dismissChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     contact: ContactOnDuty  # Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.
@@ -1467,12 +1468,24 @@ class SendChatToArgs(TypedDict):
     text: str
 
 
+class ConfirmOwnChatArgs(TypedDict):
+    """
+    Tell the broadcast room that this device's person has read its messages,
+    up to and including one. Sent by itself while the conversation is open on
+    the screen; nobody presses for it. Refused with invalidValue for a message
+    that is not in the device's thread or is not the broadcast room's, or a
+    connection whose chat is unidentified.
+    """
+    upTo: str  # Id of the last message read
+
+
 class ConfirmChatArgs(TypedDict):
     """
-    Tell a device that its messages have been seen, up to and including one.
-    Naming the last one on the screen keeps a message that arrives as it is
-    pressed from counting as seen. Refused with invalidValue for a message
-    that is not in the device's thread or is not the device's own.
+    Tell a device that its messages have been read, up to and including one.
+    Sent by itself while the conversation is open on the screen; nobody
+    presses for it. Naming the last one on the screen keeps a message that
+    arrives meanwhile from counting as read. Refused with invalidValue for a
+    message that is not in the device's thread or is not the device's own.
     """
     device: str  # Device id from the thread
     upTo: str  # Id of the last message seen
@@ -1582,6 +1595,7 @@ COMMANDS: dict[str, dict] = {
     "forgetDevice": {"permission": "admin"},
     "sendChat": {"permission": "any"},
     "sendChatTo": {"permission": "admin"},
+    "confirmOwnChat": {"permission": "any"},
     "confirmChat": {"permission": "admin"},
     "dismissChat": {"permission": "admin"},
     "moveVolume": {"permission": "admin"},

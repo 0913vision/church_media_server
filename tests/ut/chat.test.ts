@@ -57,6 +57,11 @@ describe('Writing to the broadcast room', () => {
       const answered = first.app.waitForState((patch) => own(patch).at(-1)?.from === 'room');
       room.invoke('sendChatTo', { device: first.id, id: 'r1', text: '확인하겠습니다' });
       assert.equal(own(await answered).at(-1)!.text, '확인하겠습니다');
+
+      const read = room.waitForState((patch) =>
+        threads(patch).find((thread) => thread.device === first.id)?.messages.some((m) => m.id === 'r1' && m.confirmed) === true);
+      first.app.invoke('confirmOwnChat', { upTo: 'r1' });
+      await read;
       assert.equal(await quiet, true, 'the other phone is told nothing');
       assert.deepEqual((await other.app.read()).chat, { kind: 'thread', messages: [] });
       assert.deepEqual((await other.app.read()).roomChat, { kind: 'notAdmin' });
@@ -148,6 +153,10 @@ describe('Writing to the broadcast room', () => {
       assert.equal(await app.waitForRejected('sendChatTo'), RejectReason.NOT_ADMIN);
       app.invoke('confirmChat', { device: id, upTo: 'm1' });
       assert.equal(await app.waitForRejected('confirmChat'), RejectReason.NOT_ADMIN);
+      keyless.invoke('confirmOwnChat', { upTo: 'm1' });
+      assert.equal(await keyless.waitForRejected('confirmOwnChat'), RejectReason.INVALID_VALUE);
+      app.invoke('confirmOwnChat', { upTo: 'nothing' });
+      assert.equal(await app.waitForRejected('confirmOwnChat'), RejectReason.INVALID_VALUE);
       room.invoke('confirmChat', { device: id, upTo: 'nothing' });
       assert.equal(await room.waitForRejected('confirmChat'), RejectReason.INVALID_VALUE);
     } finally {

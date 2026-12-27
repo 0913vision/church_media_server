@@ -520,8 +520,19 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
     async run(args, deps) {
       const { device, upTo } = argsObject(args);
       if (typeof device !== 'string' || typeof upTo !== 'string') return refuse(RejectReason.INVALID_VALUE);
-      if (!deps.chat.confirmUpTo(device, upTo)) return refuse(RejectReason.INVALID_VALUE);
+      if (!deps.chat.confirmUpTo(device, 'device', upTo)) return refuse(RejectReason.INVALID_VALUE);
       tellChat(deps, device);
+      return DONE;
+    },
+  },
+
+  confirmOwnChat: {
+    async run(args, deps, socket) {
+      const { upTo } = argsObject(args);
+      const device = deps.devices.deviceOf(socket.id);
+      if (typeof upTo !== 'string' || !device?.hasKey) return refuse(RejectReason.INVALID_VALUE);
+      if (!deps.chat.confirmUpTo(device.id, 'room', upTo)) return refuse(RejectReason.INVALID_VALUE);
+      tellChat(deps, device.id);
       return DONE;
     },
   },

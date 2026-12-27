@@ -409,7 +409,7 @@
             "id": { "type": "string", "description": "The id the device sent it under" },
             "text": { "type": "string" },
             "at": { "type": "string", "description": "Instant it reached the server" },
-            "confirmed": { "type": "boolean", "description": "Whether someone in the broadcast room has seen it: they confirmed it or wrote back" }
+            "confirmed": { "type": "boolean", "description": "Whether the broadcast room has read it: a screen there had the conversation open (confirmChat), or wrote back" }
           }
         },
         "room": {
@@ -417,7 +417,8 @@
           "fields": {
             "id": { "type": "string", "description": "The id the screen sent it under" },
             "text": { "type": "string" },
-            "at": { "type": "string", "description": "Instant it reached the server" }
+            "at": { "type": "string", "description": "Instant it reached the server" },
+            "confirmed": { "type": "boolean", "description": "Whether the device has read it: it had the conversation open (confirmOwnChat). Stays false for an app that does not say" }
           }
         }
       }
@@ -915,7 +916,7 @@
       "access": "ro"
     },
     "chat": {
-      "description": "What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.",
+      "description": "What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it, confirmOwnChat marks what was read.",
       "type": "OwnChat",
       "access": "ro"
     },
@@ -1159,8 +1160,15 @@
         "text": { "type": "string" }
       }
     },
+    "confirmOwnChat": {
+      "description": "Tell the broadcast room that this device's person has read its messages, up to and including one. Sent by itself while the conversation is open on the screen; nobody presses for it. Refused with invalidValue for a message that is not in the device's thread or is not the broadcast room's, or a connection whose chat is unidentified.",
+      "permission": "any",
+      "args": {
+        "upTo": { "type": "string", "description": "Id of the last message read" }
+      }
+    },
     "confirmChat": {
-      "description": "Tell a device that its messages have been seen, up to and including one. Naming the last one on the screen keeps a message that arrives as it is pressed from counting as seen. Refused with invalidValue for a message that is not in the device's thread or is not the device's own.",
+      "description": "Tell a device that its messages have been read, up to and including one. Sent by itself while the conversation is open on the screen; nobody presses for it. Naming the last one on the screen keeps a message that arrives meanwhile from counting as read. Refused with invalidValue for a message that is not in the device's thread or is not the device's own.",
       "permission": "admin",
       "args": {
         "device": { "type": "string", "description": "Device id from the thread" },

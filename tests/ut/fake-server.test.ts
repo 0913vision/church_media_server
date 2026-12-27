@@ -18,7 +18,7 @@ after(() => stopServer());
 
 const MODELLED = ['playback', 'volume', 'mute', 'song', 'deck', 'loop', 'adminLock', 'audioLock', 'flow', 'isAdmin', 'console'] as const;
 const KEY_COMMANDS = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole'];
-const CHAT_COMMANDS = ['sendChat', 'sendChatTo', 'confirmChat', 'dismissChat'];
+const CHAT_COMMANDS = ['sendChat', 'sendChatTo', 'confirmChat', 'confirmOwnChat', 'dismissChat'];
 
 type ConsoleEntry = { id: string; state: { kind: string; on?: boolean } };
 
@@ -263,7 +263,7 @@ async function runChat(target: Target, windowKeys = deviceKeys(), phoneKeys = de
   const id = deviceIdOf(phoneKeys.publicKey);
   const trace: string[] = [];
   const words = (messages: ChatMessage[]): string =>
-    messages.map((message) => `${message.from}:${message.text}${message.from === 'device' && message.confirmed ? '✓' : ''}`).join(',');
+    messages.map((message) => `${message.from}:${message.text}${message.confirmed ? '✓' : ''}`).join(',');
   const thread = (roomChat: unknown): ChatMessage[] => {
     const chat = roomChat as RoomChat | undefined;
     return chat?.kind === 'threads' ? (chat.threads.find((known) => known.device === id)?.messages ?? []) : [];
@@ -313,6 +313,8 @@ async function runChat(target: Target, windowKeys = deviceKeys(), phoneKeys = de
     room.invoke('sendChatTo', { device: id, id: 'r1', text: '확인하겠습니다' });
     await phone.until(() => own().endsWith('확인하겠습니다'));
     await room.until(() => seen(room) === own());
+    phone.invoke('confirmOwnChat', { upTo: 'r1' });
+    await room.until(() => seen(room).endsWith('확인하겠습니다✓'));
 
     // Off the dashboard, which the phone is not told, until the phone writes again.
     assert.equal(offDashboard(), false);
@@ -325,6 +327,8 @@ async function runChat(target: Target, windowKeys = deviceKeys(), phoneKeys = de
     // Refused: nothing to say, a message not there, and a device that does not show its chat.
     room.invoke('sendChatTo', { device: id, id: 'r2', text: '  ' });
     room.invoke('confirmChat', { device: id, upTo: 'none' });
+    phone.invoke('confirmOwnChat', { upTo: 'm1' });
+    await phone.until(() => phone.trace.includes('rejected confirmOwnChat invalidValue'));
     room.invoke('dismissChat', { device: id, upTo: 'none' });
     room.invoke('sendChatTo', { device: deviceIdOf(windowKeys.publicKey), id: 'r3', text: '네' });
     await room.until(() => room.trace.filter((line) => line === 'rejected sendChatTo invalidValue').length === 2);
@@ -343,7 +347,8 @@ const EXPECTED_CHAT = [
   'phone thread device:화면이 안 나옵니다✓',
   'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다',
   'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다',
-  'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다,device:감사합니다',
+  'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다✓',
+  'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다✓,device:감사합니다',
   'room rejected sendChatTo notAdmin',
   'room rejected sendChatTo invalidValue', 'room rejected confirmChat invalidValue', 'room rejected dismissChat invalidValue',
   'room rejected sendChatTo invalidValue',

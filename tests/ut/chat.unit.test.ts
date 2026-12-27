@@ -45,13 +45,25 @@ describe('The chat between a device and the broadcast room', () => {
     const { chat: room } = chat();
     for (const id of ['1', '2', '3']) room.fromDevice(PHONE, { id, text: id });
     const confirmed = () => room.messagesOf(PHONE.id).map((message) => message.from === 'device' && message.confirmed);
-    assert.equal(room.confirmUpTo(PHONE.id, '2'), true);
+    assert.equal(room.confirmUpTo(PHONE.id, 'device', '2'), true);
     assert.deepEqual(confirmed(), [true, true, false]);
-    assert.equal(room.confirmUpTo(PHONE.id, 'x'), false);
-    assert.equal(room.confirmUpTo(TABLET.id, '1'), false);
+    assert.equal(room.confirmUpTo(PHONE.id, 'device', 'x'), false);
+    assert.equal(room.confirmUpTo(TABLET.id, 'device', '1'), false);
     room.fromRoom(PHONE, { id: '4', text: '네' });
     assert.deepEqual(confirmed().slice(0, 3), [true, true, true]);
-    assert.equal(room.confirmUpTo(PHONE.id, '4'), false, 'the room\'s own is nothing to confirm');
+    assert.equal(room.confirmUpTo(PHONE.id, 'device', '4'), false, 'the room\'s own is nothing to confirm');
+  });
+
+  test('what the room wrote is read by the device up to the message named; writing back says nothing of it', () => {
+    const { chat: room, boot } = chat();
+    for (const id of ['1', '2', '3']) room.fromRoom(PHONE, { id, text: id });
+    room.fromDevice(PHONE, { id: '4', text: '넷' });
+    const read = (of = room) => of.messagesOf(PHONE.id).map((message) => message.confirmed);
+    assert.deepEqual(read(), [false, false, false, false]);
+    assert.equal(room.confirmUpTo(PHONE.id, 'room', '2'), true);
+    assert.deepEqual(read(), [true, true, false, false]);
+    assert.deepEqual(read(boot()), [true, true, false, false], 'after a restart too');
+    assert.equal(room.confirmUpTo(PHONE.id, 'room', '4'), false, 'the device\'s own is nothing for it to read');
   });
 
   test('taken off the dashboard, a chat confirms nothing and is back once the device writes again', () => {
@@ -78,12 +90,15 @@ describe('The chat between a device and the broadcast room', () => {
     assert.equal(room.dismissUpTo(TABLET.id, '1'), false);
   });
 
-  test('a file from before chats could be taken off the dashboard has them all on it', () => {
+  test('a file from before chats could be taken off the dashboard, or read by a device, has them all on it and unread', () => {
     const { chat: room, boot, file } = chat();
     room.fromDevice(PHONE, { id: '1', text: '하나' });
+    room.fromRoom(PHONE, { id: '2', text: '둘' });
     const [{ offDashboard: _, ...older }] = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete older.messages[1].confirmed;
     fs.writeFileSync(file, JSON.stringify([older]));
-    assert.deepEqual(boot().list(), [{ ...older, offDashboard: false }]);
+    const [own, answer] = older.messages;
+    assert.deepEqual(boot().list(), [{ ...older, offDashboard: false, messages: [own, { ...answer, confirmed: false }] }]);
   });
 
   test('a message past its days goes, and its thread with it; one device cannot fill the file', () => {

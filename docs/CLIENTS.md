@@ -255,13 +255,15 @@ answers shows in the other. No phone sees another's.
 - **`roomChat`**, sent to each connection as its own: `{kind: 'notAdmin'}` until this connection is admin, then
   `{kind: 'threads', threads: [{device, name, offDashboard, messages}]}`, the one written in last first. It arrives in the same patch
   as `isAdmin`, and again whole on every change to anyone's chat: replace what you held.
-- **A message** is `{from: 'device', id, text, at, confirmed}`, or `{from: 'room', id, text, at}`; oldest first, `at` in
+- **A message** is `{from: 'device', id, text, at, confirmed}`, or `{from: 'room', id, text, at, confirmed}`; oldest first, `at` in
   church time, `text` with the line breaks as typed. Messages are kept 30 days, at most 300 a device. A thread with none
   left is not listed.
-- **Not yet seen by the room:** the `device` messages with `confirmed: false`.
-- **Confirming:** `invoke {command: 'confirmChat', args: {device, upTo}}`, `upTo` the `id` of the last `device` message
+- **Not yet read by the room:** the `device` messages with `confirmed: false`. A `room` message's `confirmed` is the phone's
+  side of it: `true` once its person has had the conversation open.
+- **Read:** `invoke {command: 'confirmChat', args: {device, upTo}}`, `upTo` the `id` of the last `device` message
   the person was shown. That one and the ones before it become `confirmed: true`, which the phone is told; a message
-  that arrived meanwhile stays unconfirmed. Sent when a person presses for it, not when a window happens to be open.
+  that arrived meanwhile stays unconfirmed. Sent by itself while the conversation is open in front of a
+  person (its window shown and in use), once for each new last message; nobody presses for it. A list or a preview showing the last line does not count.
 - **Taking a chat off a short list:** `invoke {command: 'dismissChat', args: {device, upTo}}`, `upTo` the `id` of the
   last message shown, whichever side wrote it. The thread's `offDashboard` becomes `true` on every screen of the room and
   `false` again when the device next writes. Nothing is confirmed, the phone is told nothing and the thread stays in
@@ -275,7 +277,7 @@ answers shows in the other. No phone sees another's.
   `devices` attribute (`{id, name, connected, showsChat, ...}`).
 - **Refused:** `notAdmin`; `invalidValue` for an empty or too long text, a bad id, a device that is not listed or does not
   show its chat, or an `upTo` that is not one of its messages (for `confirmChat`, one the device wrote). The admin gate and `audioLock` do not matter here.
-- The LLP window is not a phone: leave `showsChat` out of its `hello`. `chat` and `sendChat` are the phone app's side of
+- The LLP window is not a phone: leave `showsChat` out of its `hello`. `chat`, `sendChat` and `confirmOwnChat` are the phone app's side of
   the same thing (`PROTOCOL.md`).
 
 ## 7. The fake server
@@ -312,7 +314,7 @@ It starts with one gate-only entry, `demo`, runnable all day.
 
 It models `playback`, `volume`, `mute`, `song`, `deck`, `loop` (read only), `adminLock`, `audioLock`, `isAdmin`,
 `flow`, `schedule`, `console`, `chat` and `roomChat`, and the commands `proveDevice`, `moveVolume`, `startScheduledFlow`,
-`stopFlow`, `initializeConsole`, `sendChat`, `sendChatTo`, `confirmChat` and `dismissChat`. A run's gate, its music phases and the deck taken and given back follow the entry's times on the
+`stopFlow`, `initializeConsole`, `sendChat`, `sendChatTo`, `confirmChat`, `confirmOwnChat` and `dismissChat`. A run's gate, its music phases and the deck taken and given back follow the entry's times on the
 machine's clock, a read during its music reporting its track as the server does. Every play fades in over
 `fadeInMs` (the server does so for its songs, and for a track only when picked up part-way). The fade a run makes
 taking the deck, a countdown, the `devices` attribute, the track library, the desk beyond its three inputs' switches, 외부입력's level and the
