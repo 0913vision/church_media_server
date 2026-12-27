@@ -134,6 +134,39 @@ class Contact(TypedDict):
     phone: str  # Number to call, already formatted for display
 
 
+class ContactHours(TypedDict):
+    """One weekly stretch of church time a contact is on duty for."""
+    weekday: str  # The day it starts on: mon, tue, wed, thu, fri, sat, sun
+    from: str  # Wall-clock start, HH:MM
+    until: str  # Wall-clock end, HH:MM. At or before from is the next day; the same as from is refused.
+
+
+class ServiceContact(TypedDict):
+    """The contact for one service, such as 수요예배."""
+    id: str  # Stable identifier, chosen by whoever adds it; anything but lead
+    role: str  # What they are the contact for, 1 to 20 characters, no two the same
+    person: ContactPerson
+    hours: list[ContactHours]  # When they are on duty by themselves. Empty means only when chosen by hand.
+
+
+class ContactSetup(TypedDict):
+    """
+    Everyone a client may tell the user to call. The lead (총괄) is a field of
+    its own because there is always one: on duty whenever nobody else is.
+    """
+    lead: Contact
+    services: list[ServiceContact]  # The others, in the order to show them, at most 20. No two may be on duty at one time.
+
+
+class ContactOnDuty(TypedDict):
+    """Who to call right now."""
+    id: str  # lead, or a service contact's id
+    role: str  # 총괄, or the service contact's role
+    name: str
+    phone: str
+    chosen: ContactChosen
+
+
 class FlowLock(TypedDict):
     """
     The window a flow holds the admin gate for. Every flow has one: a run that
@@ -303,6 +336,40 @@ class VolumeMove(TypedDict):
     """
     to: float  # The level it ends at, 0-100, a whole number
     overMs: float  # How long the move takes, in milliseconds, 0 to 60000; 0 is at once
+
+
+class ContactPersonUnset(TypedDict):
+    """
+    Not given yet. Nobody can be called, so the lead is on duty through these
+    hours.
+    """
+    kind: Literal["unset"]
+
+
+class ContactPersonKnown(TypedDict):
+    """Somebody to call"""
+    kind: Literal["known"]
+    name: str  # 1 to 20 characters
+    phone: str  # 1 to 20 characters: digits, spaces, hyphens, brackets or a plus, shown as given
+
+
+"""Who a service's contact is."""
+ContactPerson = ContactPersonUnset | ContactPersonKnown
+
+
+class ContactChosenHours(TypedDict):
+    """By the hours: a service's contact in theirs, the lead outside them"""
+    kind: Literal["hours"]
+
+
+class ContactChosenHand(TypedDict):
+    """An admin chose them with chooseContact"""
+    kind: Literal["hand"]
+    until: str  # Instant the hours take over again: the next time anybody's open or close
+
+
+"""How the contact on duty came to be."""
+ContactChosen = ContactChosenHours | ContactChosenHand
 
 
 class DeskHoldHolding(TypedDict):
@@ -933,6 +1000,8 @@ class State(TypedDict):
     chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
     roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
+    contact: ContactOnDuty  # Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.
+    contacts: ContactSetup  # Everyone who may be on duty and their hours, written whole. Kept across restarts. Refused with invalidValue for a lead without a name and a number, two services by one id or role, or hours in which two would be on duty at once.
     countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
@@ -965,6 +1034,8 @@ class StatePatch(TypedDict, total=False):
     chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
     roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
+    contact: ContactOnDuty  # Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.
+    contacts: ContactSetup  # Everyone who may be on duty and their hours, written whole. Kept across restarts. Refused with invalidValue for a lead without a name and a number, two services by one id or role, or hours in which two would be on duty at once.
     countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
 
@@ -1293,6 +1364,16 @@ class RevertLevelMatchArgs(TypedDict):
     pass
 
 
+class ChooseContactArgs(TypedDict):
+    """
+    Put somebody on duty by hand, until the hours next change. Choosing
+    whoever the hours give now puts the hours back in charge. Refused with
+    invalidValue for an id contacts does not have, or one whose person is
+    unset.
+    """
+    id: str  # lead, or a service contact's id
+
+
 class SetCountdownBusesArgs(TypedDict):
     """
     Choose the X32 buses a countdown is heard on, replacing the ones chosen
@@ -1446,6 +1527,8 @@ ATTRIBUTES: dict[str, dict] = {
     "chat": {"access": "ro"},
     "roomChat": {"access": "ro"},
     "appVersions": {"access": "ro"},
+    "contact": {"access": "ro"},
+    "contacts": {"access": "rw", "permission": "admin"},
     "countdownBuses": {"access": "ro"},
     "volumePresets": {"access": "rw", "permission": "admin"},
 }
@@ -1473,6 +1556,7 @@ COMMANDS: dict[str, dict] = {
     "applyLevelMatch": {"permission": "admin"},
     "cancelLevelMatch": {"permission": "admin"},
     "revertLevelMatch": {"permission": "admin"},
+    "chooseContact": {"permission": "admin"},
     "setCountdownBuses": {"permission": "admin"},
     "dismissDeskNote": {"permission": "admin"},
     "proveDevice": {"permission": "any"},
@@ -1535,7 +1619,7 @@ class ReadyPayload(TypedDict):
     attributes: list[str]  # Attributes this server implements. Hide controls for anything absent.
     commands: list[str]  # Commands this server implements. Hide controls for anything absent.
     songs: list[Song]  # Songs a user may select, with the names to show, in the order to show them. How many there are is the server's to say, so a client draws one control per entry rather than assuming a count — adding a song is then a server change alone. Fixed at boot.
-    contact: Contact  # Who a client should tell the user to call when something is broken. Fixed at boot.
+    contact: Contact  # Who a client should tell the user to call when something is broken: the contact attribute as this hello was answered.
     challenge: str  # 32 random bytes, base64, new for each connection: a device that gave a key at hello signs them with proveDevice. A device without a key ignores it.
 
 

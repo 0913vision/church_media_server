@@ -1,6 +1,5 @@
 import { ATTRIBUTES, C2S, COMMANDS, PROTOCOL_VERSION, RejectReason } from '../protocol.ts';
 import type { AttributeName, CommandName, StatePatch } from '../protocol.ts';
-import { ADMIN_CONTACT } from '../constants/contactConfig.ts';
 import type { ServerSocket } from '../constants/socketConfig.ts';
 import type { ServerDeps } from '../deps.ts';
 import { ATTRIBUTE_IMPL,IMPLEMENTED_ATTRIBUTES, readState } from '../device/attributes.ts';
@@ -88,8 +87,8 @@ const registerHello = (socket: ServerSocket, deps: ServerDeps): void => {
         commands: [...IMPLEMENTED_COMMANDS],
         // Note(yoochan.kim): the server names the songs, so a rename never means a client release.
         songs: deps.trackLibrary.deckSongs(),
-        // Note(yoochan.kim): printed on clients' error screens, so the person on duty changes without an app release.
-        contact: ADMIN_CONTACT,
+        // Note(yoochan.kim): printed on clients' error screens; an app from before the contact attribute reads it only here.
+        contact: deps.contacts.contact(),
         challenge: socket.data.challenge,
       });
       deps.notifier.stateTo(socket, readState(deps, socket));

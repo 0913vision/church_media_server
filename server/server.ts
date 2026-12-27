@@ -11,6 +11,9 @@ import type { DeckSettingsValues } from './player/DeckSettings.ts';
 import DeviceBook from './clients/DeviceBook.ts';
 import type { SeenDevice } from './clients/DeviceBook.ts';
 import Chat from './chat/Chat.ts';
+import Contacts from './contacts/Contacts.ts';
+import type { ContactsValues } from './contacts/Contacts.ts';
+import { firstContacts } from './constants/contactConfig.ts';
 import type { PlayerConfig } from './constants/playerConfig.ts';
 import { PlaybackState } from './protocol.ts';
 import Player from './player/Player.ts';
@@ -69,6 +72,7 @@ class MediaServer {
   private ntpServer: NtpServer | null = null;
   private quietGuard: QuietGuard | null = null;
   private appVersions: AppVersions | null = null;
+  private contacts: Contacts | null = null;
 
   start(): void {
     log.info('server', null, 'Socket is initializing');
@@ -142,9 +146,13 @@ class MediaServer {
       volumePresets: restored?.volumePresets ?? VOLUME_MOVES.FIRST_PRESETS.map((move) => ({ ...move })),
       countdownBuses: restored?.countdownBuses ?? CONSOLE_CONFIG.COUNTDOWN.FIRST_BUSES,
     };
+    // Note(yoochan.kim): read even when the file has them, so a missing variable is found at boot and not on a new machine.
+    const firstLead = { name: requireEnv('ADMIN_CONTACT_NAME'), phone: requireEnv('ADMIN_CONTACT_PHONE') };
+    let contactsValues: ContactsValues = restored?.contacts ?? { setup: firstContacts(firstLead), picked: null };
     let seenDevices: readonly SeenDevice[] = restored?.devices ?? [];
     const persist = (): void => stateStore.save({
       ...preferences, clockOffsetSec: clock.offset(), deskJournal, deskNotes, ...deckValues, devices: seenDevices,
+      contacts: contactsValues,
     });
     clock.onChange(persist);
     const deckSettings = new DeckSettings(deckValues, (values) => {
@@ -155,6 +163,12 @@ class MediaServer {
       seenDevices = kept;
       persist();
     }, () => notifier.state({ devices: devices.list() }));
+    const contacts = new Contacts(contactsValues, () => clock.now(), (values) => {
+      contactsValues = values;
+      persist();
+    }, (contact) => notifier.state({ contact }));
+    this.contacts = contacts;
+    contacts.start();
     const connections = new Map<string, ServerSocket>();
     const chat = new Chat(requireEnv('CHAT_FILE_PATH'), () => clock.now());
 
@@ -254,6 +268,7 @@ class MediaServer {
       deckSettings,
       devices,
       chat,
+      contacts,
       appVersions,
       connections,
     };
@@ -325,6 +340,10 @@ class MediaServer {
     if (this.appVersions) {
       this.appVersions.dispose();
       this.appVersions = null;
+    }
+    if (this.contacts) {
+      this.contacts.dispose();
+      this.contacts = null;
     }
     if (this.pingInterval) {
       clearInterval(this.pingInterval);

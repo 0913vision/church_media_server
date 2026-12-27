@@ -162,6 +162,54 @@ export interface Contact {
   phone: string;
 }
 
+/** One weekly stretch of church time a contact is on duty for. */
+export interface ContactHours {
+  /** The day it starts on: mon, tue, wed, thu, fri, sat, sun */
+  weekday: string;
+  /** Wall-clock start, HH:MM */
+  from: string;
+  /**
+   * Wall-clock end, HH:MM. At or before from is the next day; the same as from is
+   * refused.
+   */
+  until: string;
+}
+
+/** The contact for one service, such as 수요예배. */
+export interface ServiceContact {
+  /** Stable identifier, chosen by whoever adds it; anything but lead */
+  id: string;
+  /** What they are the contact for, 1 to 20 characters, no two the same */
+  role: string;
+  person: ContactPerson;
+  /** When they are on duty by themselves. Empty means only when chosen by hand. */
+  hours: ContactHours[];
+}
+
+/**
+ * Everyone a client may tell the user to call. The lead (총괄) is a field of its own
+ * because there is always one: on duty whenever nobody else is.
+ */
+export interface ContactSetup {
+  lead: Contact;
+  /**
+   * The others, in the order to show them, at most 20. No two may be on duty at one
+   * time.
+   */
+  services: ServiceContact[];
+}
+
+/** Who to call right now. */
+export interface ContactOnDuty {
+  /** lead, or a service contact's id */
+  id: string;
+  /** 총괄, or the service contact's role */
+  role: string;
+  name: string;
+  phone: string;
+  chosen: ContactChosen;
+}
+
 /**
  * The window a flow holds the admin gate for. Every flow has one: a run that plays
  * music while the panel is still open lets the tablet take the deck out from under it,
@@ -423,6 +471,30 @@ export interface VolumeMove {
   /** How long the move takes, in milliseconds, 0 to 60000; 0 is at once */
   overMs: number;
 }
+
+/** Who a service's contact is. */
+export type ContactPerson =
+  /** Not given yet. Nobody can be called, so the lead is on duty through these hours. */
+  | { kind: 'unset' }
+  /** Somebody to call */
+  | { kind: 'known'; name: string; phone: string }
+  ;
+export const ContactPersonKind = {
+  UNSET: 'unset',
+  KNOWN: 'known',
+} as const;
+
+/** How the contact on duty came to be. */
+export type ContactChosen =
+  /** By the hours: a service's contact in theirs, the lead outside them */
+  | { kind: 'hours' }
+  /** An admin chose them with chooseContact */
+  | { kind: 'hand'; until: string }
+  ;
+export const ContactChosenKind = {
+  HOURS: 'hours',
+  HAND: 'hand',
+} as const;
 
 /**
  * One part of the X32 the server has set aside: while it uses it, and if the desk did
@@ -1082,6 +1154,19 @@ export const ATTRIBUTES = {
    */
   appVersions: { access: 'ro' },
   /**
+   * Who to call right now, told again whenever it changes: a service's contact in
+   * their hours, the lead outside them, or whoever an admin chose. A client keeps the
+   * last one, since the screen that needs it most is the one shown when the server
+   * cannot be reached. Read-only: chooseContact changes it.
+   */
+  contact: { access: 'ro' },
+  /**
+   * Everyone who may be on duty and their hours, written whole. Kept across restarts.
+   * Refused with invalidValue for a lead without a name and a number, two services by
+   * one id or role, or hours in which two would be on duty at once.
+   */
+  contacts: { access: 'rw', permission: 'admin' },
+  /**
    * Every X32 bus a countdown may be heard on, in the desk's order, and which it goes
    * to: the count and its notices sound on those buses and nowhere else. Kept across
    * restarts. Read-only: setCountdownBuses changes it.
@@ -1320,6 +1405,12 @@ export const COMMANDS = {
    * one was applied, and unknownTrack when the track has gone.
    */
   revertLevelMatch: { permission: 'admin' },
+  /**
+   * Put somebody on duty by hand, until the hours next change. Choosing whoever the
+   * hours give now puts the hours back in charge. Refused with invalidValue for an id
+   * contacts does not have, or one whose person is unset.
+   */
+  chooseContact: { permission: 'admin' },
   /**
    * Choose the X32 buses a countdown is heard on, replacing the ones chosen before. It
    * changes nothing on the desk by itself: the desk is set as a countdown's block
@@ -1628,6 +1719,19 @@ export interface State {
    */
   appVersions: AppVersions;
   /**
+   * Who to call right now, told again whenever it changes: a service's contact in
+   * their hours, the lead outside them, or whoever an admin chose. A client keeps the
+   * last one, since the screen that needs it most is the one shown when the server
+   * cannot be reached. Read-only: chooseContact changes it.
+   */
+  contact: ContactOnDuty;
+  /**
+   * Everyone who may be on duty and their hours, written whole. Kept across restarts.
+   * Refused with invalidValue for a lead without a name and a number, two services by
+   * one id or role, or hours in which two would be on duty at once.
+   */
+  contacts: ContactSetup;
+  /**
    * Every X32 bus a countdown may be heard on, in the desk's order, and which it goes
    * to: the count and its notices sound on those buses and nowhere else. Kept across
    * restarts. Read-only: setCountdownBuses changes it.
@@ -1654,6 +1758,7 @@ export type WriteRequest =
   | { field: 'clockOffsetSec'; value: number }
   | { field: 'fadeInMs'; value: number }
   | { field: 'fadeOutMs'; value: number }
+  | { field: 'contacts'; value: ContactSetup }
   | { field: 'volumePresets'; value: VolumeMove[] }
   ;
 
@@ -1681,6 +1786,7 @@ export type InvokeRequest =
   | { command: 'applyLevelMatch'; args: Record<string, never> }
   | { command: 'cancelLevelMatch'; args: Record<string, never> }
   | { command: 'revertLevelMatch'; args: Record<string, never> }
+  | { command: 'chooseContact'; args: { id: string } }
   | { command: 'setCountdownBuses'; args: { buses: number[] } }
   | { command: 'dismissDeskNote'; args: { id: string } }
   | { command: 'proveDevice'; args: { signature: string } }
@@ -1777,8 +1883,8 @@ export interface S2CPayloads {
      */
     songs: Song[];
     /**
-     * Who a client should tell the user to call when something is broken. Fixed at
-     * boot.
+     * Who a client should tell the user to call when something is broken: the contact
+     * attribute as this hello was answered.
      */
     contact: Contact;
     /**

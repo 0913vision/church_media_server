@@ -8,6 +8,8 @@ import { asCountdownBuses } from '../console/countdownDesk.ts';
 import { asVolumePresets } from '../player/volumeMoves.ts';
 import type { DeckSettingsValues } from '../player/DeckSettings.ts';
 import type { SeenDevice } from '../clients/DeviceBook.ts';
+import { asContactsValues } from '../contacts/Contacts.ts';
+import type { ContactsValues } from '../contacts/Contacts.ts';
 import type { DeskNote } from '../protocol.ts';
 import { log } from '../utils/logger.ts';
 import { errorMessage } from '../utils/errors.ts';
@@ -44,6 +46,7 @@ class FileStateStore implements StateStore {
         deskNotes: this.deskNotes((parsed as Record<string, unknown>).deskNotes),
         ...this.deckSettings(parsed as Record<string, unknown>),
         devices: this.devices((parsed as Record<string, unknown>).devices),
+        contacts: this.contacts((parsed as Record<string, unknown>).contacts),
       };
     } catch (error) {
       log.error('stateStore', null, 'Failed to read persisted state', { error: errorMessage(error) });
@@ -120,6 +123,14 @@ class FileStateStore implements StateStore {
     if (Array.isArray(value) && value.every(isDevice)) return value.map((device) => ({ ...device, showsChat: device.showsChat === true }));
     log.error('stateStore', null, 'Device list unreadable; started afresh', { filePath: this.filePath });
     return [];
+  }
+
+  /** Null in a file from before they could be set; damaged ones are reported and set up afresh. */
+  private contacts(value: unknown): ContactsValues | null {
+    if (value === undefined || value === null) return null;
+    const contacts = asContactsValues(value);
+    if (!contacts) log.error('stateStore', null, 'Contacts unreadable; set up afresh', { filePath: this.filePath });
+    return contacts;
   }
 
   /** A file from before notes existed has none; a damaged list is reported and dropped like the journal. */

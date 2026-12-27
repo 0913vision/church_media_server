@@ -30,6 +30,8 @@ socket.on('connect', () => socket.emit('hello', { client: '스트림덱', protoc
    ```
    `accepted: false` means another protocol version: show "update needed"; every write and invoke is then refused
    with `protocolMismatch`. `attributes` and `commands` are what this server implements; hide anything absent.
+   `contact` is who to call as the hello was answered; the `contact` attribute, where `attributes` lists it, follows
+   whoever is on duty (`{id, role, name, phone, chosen}`).
 3. Prove the device key (§3). Admin arrives as `state {isAdmin: true}`, sent to this connection only.
 
 Rules that follow from it:

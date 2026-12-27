@@ -278,7 +278,7 @@ function validateCountdown(id: string, part: Record<string, unknown>): Checked<S
   return { ok: true, value: { kind: 'countdown', at: part.at, notices: notices as number[] } };
 }
 
-function isClock(value: unknown): value is string {
+export function isClock(value: unknown): value is string {
   return typeof value === 'string' && CLOCK.test(value);
 }
 

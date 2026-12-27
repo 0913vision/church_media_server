@@ -11,7 +11,7 @@ const EXPECTED_ATTRIBUTES = [
   'playback', 'volume', 'mute', 'loop', 'song', 'deck', 'unlockWhenDone', 'musicEndsAt', 'tracks', 'trackFetch',
   'levelMatch', 'adminLock', 'adminHold', 'audioLock', 'isAdmin', 'flow', 'schedule', 'clockOffsetSec', 'console',
   'deskUse', 'fadeInMs', 'fadeOutMs', 'volumePresets', 'countdownBuses', 'devices', 'appVersions',
-  'chat', 'roomChat',
+  'chat', 'roomChat', 'contact', 'contacts',
 ];
 
 describe('Handshake and Read Tests', () => {

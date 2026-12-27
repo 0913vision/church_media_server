@@ -121,6 +121,40 @@
         "phone": { "type": "string", "description": "Number to call, already formatted for display" }
       }
     },
+    "ContactHours": {
+      "description": "One weekly stretch of church time a contact is on duty for.",
+      "fields": {
+        "weekday": { "type": "string", "description": "The day it starts on: mon, tue, wed, thu, fri, sat, sun" },
+        "from": { "type": "string", "description": "Wall-clock start, HH:MM" },
+        "until": { "type": "string", "description": "Wall-clock end, HH:MM. At or before from is the next day; the same as from is refused." }
+      }
+    },
+    "ServiceContact": {
+      "description": "The contact for one service, such as 수요예배.",
+      "fields": {
+        "id": { "type": "string", "description": "Stable identifier, chosen by whoever adds it; anything but lead" },
+        "role": { "type": "string", "description": "What they are the contact for, 1 to 20 characters, no two the same" },
+        "person": { "type": "ContactPerson" },
+        "hours": { "type": "ContactHours[]", "description": "When they are on duty by themselves. Empty means only when chosen by hand." }
+      }
+    },
+    "ContactSetup": {
+      "description": "Everyone a client may tell the user to call. The lead (총괄) is a field of its own because there is always one: on duty whenever nobody else is.",
+      "fields": {
+        "lead": { "type": "Contact" },
+        "services": { "type": "ServiceContact[]", "description": "The others, in the order to show them, at most 20. No two may be on duty at one time." }
+      }
+    },
+    "ContactOnDuty": {
+      "description": "Who to call right now.",
+      "fields": {
+        "id": { "type": "string", "description": "lead, or a service contact's id" },
+        "role": { "type": "string", "description": "총괄, or the service contact's role" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "chosen": { "type": "ContactChosen" }
+      }
+    },
     "FlowLock": {
       "description": "The window a flow holds the admin gate for. Every flow has one: a run that plays music while the panel is still open lets the tablet take the deck out from under it, so the gate is not something a caller can decline.",
       "fields": {
@@ -259,6 +293,39 @@
     }
   },
   "unions": {
+    "ContactPerson": {
+      "description": "Who a service's contact is.",
+      "discriminator": "kind",
+      "variants": {
+        "unset": {
+          "description": "Not given yet. Nobody can be called, so the lead is on duty through these hours.",
+          "fields": {}
+        },
+        "known": {
+          "description": "Somebody to call",
+          "fields": {
+            "name": { "type": "string", "description": "1 to 20 characters" },
+            "phone": { "type": "string", "description": "1 to 20 characters: digits, spaces, hyphens, brackets or a plus, shown as given" }
+          }
+        }
+      }
+    },
+    "ContactChosen": {
+      "description": "How the contact on duty came to be.",
+      "discriminator": "kind",
+      "variants": {
+        "hours": {
+          "description": "By the hours: a service's contact in theirs, the lead outside them",
+          "fields": {}
+        },
+        "hand": {
+          "description": "An admin chose them with chooseContact",
+          "fields": {
+            "until": { "type": "string", "description": "Instant the hours take over again: the next time anybody's open or close" }
+          }
+        }
+      }
+    },
     "DeskHold": {
       "description": "One part of the X32 the server has set aside: while it uses it, and if the desk did not take its old values back when it finished, until it does. Every setting it changed goes back to what it held before, whatever anyone moved meanwhile.",
       "discriminator": "phase",
@@ -861,6 +928,17 @@
       "type": "AppVersions",
       "access": "ro"
     },
+    "contact": {
+      "description": "Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.",
+      "type": "ContactOnDuty",
+      "access": "ro"
+    },
+    "contacts": {
+      "description": "Everyone who may be on duty and their hours, written whole. Kept across restarts. Refused with invalidValue for a lead without a name and a number, two services by one id or role, or hours in which two would be on duty at once.",
+      "type": "ContactSetup",
+      "access": "rw",
+      "permission": "admin"
+    },
     "countdownBuses": {
       "description": "Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.",
       "type": "CountdownBus[]",
@@ -1014,6 +1092,13 @@
       "permission": "admin",
       "args": {}
     },
+    "chooseContact": {
+      "description": "Put somebody on duty by hand, until the hours next change. Choosing whoever the hours give now puts the hours back in charge. Refused with invalidValue for an id contacts does not have, or one whose person is unset.",
+      "permission": "admin",
+      "args": {
+        "id": { "type": "string", "description": "lead, or a service contact's id" }
+      }
+    },
     "setCountdownBuses": {
       "description": "Choose the X32 buses a countdown is heard on, replacing the ones chosen before. It changes nothing on the desk by itself: the desk is set as a countdown's block opens and put back when the count ends. A run already going takes the change too, unless its countdown's block has opened. Refused with invalidValue for an empty list, a bus countdownBuses does not offer, or one named twice.",
       "permission": "admin",
@@ -1123,7 +1208,7 @@
           "attributes": { "type": "string[]", "description": "Attributes this server implements. Hide controls for anything absent." },
           "commands": { "type": "string[]", "description": "Commands this server implements. Hide controls for anything absent." },
           "songs": { "type": "Song[]", "description": "Songs a user may select, with the names to show, in the order to show them. How many there are is the server's to say, so a client draws one control per entry rather than assuming a count — adding a song is then a server change alone. Fixed at boot." },
-          "contact": { "type": "Contact", "description": "Who a client should tell the user to call when something is broken. Fixed at boot." },
+          "contact": { "type": "Contact", "description": "Who a client should tell the user to call when something is broken: the contact attribute as this hello was answered." },
           "challenge": { "type": "string", "description": "32 random bytes, base64, new for each connection: a device that gave a key at hello signs them with proveDevice. A device without a key ignores it." }
         }
       },

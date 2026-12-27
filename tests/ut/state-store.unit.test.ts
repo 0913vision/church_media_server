@@ -15,7 +15,7 @@ process.env.X32_REMOTE_ADDRESS ??= '127.0.0.1';
 process.env.X32_REMOTE_PORT ??= '10023';
 const { default: FileStateStore } = await import('../../server/state/FileStateStore.ts');
 
-const SETTINGS = { fadeInMs: 2000, fadeOutMs: 2500, volumePresets: [{ to: 0, overMs: 3000 }], countdownBuses: [6, 8], devices: [] };
+const SETTINGS = { fadeInMs: 2000, fadeOutMs: 2500, volumePresets: [{ to: 0, overMs: 3000 }], countdownBuses: [6, 8], devices: [], contacts: null };
 
 const at = formatInstant(new Date());
 const NOTE: DeskNote = { id: 'n1', at, by: DeskUser.COUNTDOWN, moved: [{ strip: 'Aux 5', setting: 'Mute', at }] };
@@ -52,7 +52,7 @@ describe('Fade lengths and volume presets in the state file', () => {
   test('what an admin set is read back after a restart', () => {
     const file = scratchFile();
     const set = { fadeInMs: 6000, fadeOutMs: 4000, volumePresets: [{ to: 30, overMs: 5000 }], countdownBuses: [3, 8] };
-    new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], devices: [], ...set });
+    new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], devices: [], contacts: null, ...set });
     const loaded = new FileStateStore(file).load();
     assert.deepEqual({
       fadeInMs: loaded?.fadeInMs, fadeOutMs: loaded?.fadeOutMs, volumePresets: loaded?.volumePresets, countdownBuses: loaded?.countdownBuses,

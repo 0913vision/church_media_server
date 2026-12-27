@@ -548,6 +548,14 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
     },
   },
 
+  chooseContact: {
+    async run(args, deps) {
+      const id = argsObject(args).id;
+      if (typeof id !== 'string' || !deps.contacts.choose(id)) return refuse(RejectReason.INVALID_VALUE);
+      return DONE;
+    },
+  },
+
   // Note(yoochan.kim): a run already going takes it too, unless its countdown has the desk by then.
   setCountdownBuses: {
     async run(args, deps) {
