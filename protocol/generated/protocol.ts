@@ -431,12 +431,17 @@ export interface KnownDevice {
  */
 export interface ChatThread {
   /**
-   * Device id, as in the devices attribute. Value to pass to sendChatTo and
-   * confirmChat.
+   * Device id, as in the devices attribute. Value to pass to sendChatTo, confirmChat
+   * and dismissChat.
    */
   device: string;
   /** The device's name when the last message was written */
   name: string;
+  /**
+   * Whether a person took it off the dashboard with dismissChat. False again once the
+   * device writes something new; the broadcast room writing leaves it as it is.
+   */
+  offDashboard: boolean;
   messages: ChatMessage[];
 }
 
@@ -1142,8 +1147,8 @@ export const ATTRIBUTES = {
   chat: { access: 'ro' },
   /**
    * Every device's chat, for the broadcast room. Per-connection: an admin's connection
-   * gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo
-   * and confirmChat change it.
+   * gets every thread, on every change; any other gets notAdmin. Read-only:
+   * sendChatTo, confirmChat and dismissChat change it.
    */
   roomChat: { access: 'ro' },
   /**
@@ -1476,6 +1481,15 @@ export const COMMANDS = {
    */
   confirmChat: { permission: 'admin' },
   /**
+   * Take a chat off the dashboard, on every screen of the broadcast room. Only that:
+   * nothing is confirmed, the device is told nothing, and the chat stays in roomChat
+   * with offDashboard true until the device writes again. Naming the last message on
+   * the screen keeps one that arrives as it is pressed from being missed: the chat
+   * then stays on. Refused with invalidValue for a message that is not in the device's
+   * thread.
+   */
+  dismissChat: { permission: 'admin' },
+  /**
    * Move the volume to a level over a stretch of time, the way a hand slides a fader;
    * the volume attribute follows it as it goes, and the level it ends at is kept like
    * any volume write. A paused deck is started at 0 and rises to the level (playback
@@ -1707,8 +1721,8 @@ export interface State {
   chat: OwnChat;
   /**
    * Every device's chat, for the broadcast room. Per-connection: an admin's connection
-   * gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo
-   * and confirmChat change it.
+   * gets every thread, on every change; any other gets notAdmin. Read-only:
+   * sendChatTo, confirmChat and dismissChat change it.
    */
   roomChat: RoomChat;
   /**
@@ -1796,6 +1810,7 @@ export type InvokeRequest =
   | { command: 'sendChat'; args: { id: string; text: string } }
   | { command: 'sendChatTo'; args: { device: string; id: string; text: string } }
   | { command: 'confirmChat'; args: { device: string; upTo: string } }
+  | { command: 'dismissChat'; args: { device: string; upTo: string } }
   | { command: 'moveVolume'; args: { move: VolumeMove } }
   ;
 

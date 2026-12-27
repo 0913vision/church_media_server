@@ -57,6 +57,18 @@ class Chat {
     return true;
   }
 
+  /** Takes a chat off the dashboard, confirming nothing. False when the message named last on it is not in the thread. */
+  dismissUpTo(device: string, id: string): boolean {
+    const thread = this.threads.find((known) => known.device === device);
+    const last = thread?.messages.findIndex((message) => message.id === id) ?? -1;
+    if (!thread || last < 0) return false;
+    // Note(yoochan.kim): one written as × was pressed has not been seen, so the chat stays on.
+    if (thread.messages.slice(last + 1).some((message) => message.from === 'device')) return true;
+    thread.offDashboard = true;
+    this.save();
+    return true;
+  }
+
   private confirm(device: string, seen: (index: number) => boolean): void {
     this.threads.find((thread) => thread.device === device)?.messages.forEach((message, index) => {
       if (message.from === 'device' && seen(index)) message.confirmed = true;
@@ -66,11 +78,14 @@ class Chat {
   private add(device: { id: string; name: string }, message: ChatMessage): void {
     let thread = this.threads.find((known) => known.device === device.id);
     if (!thread) {
-      thread = { device: device.id, name: device.name, messages: [] };
+      thread = { device: device.id, name: device.name, offDashboard: false, messages: [] };
       this.threads.push(thread);
     }
     thread.name = device.name;
-    if (!thread.messages.some((known) => known.from === message.from && known.id === message.id)) thread.messages.push(message);
+    if (!thread.messages.some((known) => known.from === message.from && known.id === message.id)) {
+      thread.messages.push(message);
+      if (message.from === 'device') thread.offDashboard = false;
+    }
     this.trim();
     this.save();
   }
@@ -89,7 +104,10 @@ class Chat {
     if (!fs.existsSync(this.filePath)) return [];
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-      if (Array.isArray(parsed) && parsed.every(isThread)) return parsed;
+      if (Array.isArray(parsed) && parsed.every(isThread)) {
+        // Note(yoochan.kim): a file from before chats could be taken off the dashboard does not say.
+        return parsed.map((thread) => ({ ...thread, offDashboard: thread.offDashboard === true }));
+      }
       throw new Error('not a list of threads');
     } catch (error) {
       // Note(yoochan.kim): set aside rather than written over, and never a reason to stop the music.

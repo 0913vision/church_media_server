@@ -27,6 +27,13 @@ export function tellChat(deps: ServerDeps, device: string): void {
   }
 }
 
+/** What only the broadcast room is told, such as a chat taken off its dashboard. */
+export function tellRoom(deps: ServerDeps): void {
+  for (const socket of deps.connections.values()) {
+    if (deps.adminSessionManager.isAdminSocket(socket)) deps.notifier.stateTo(socket, { roomChat: roomChat(deps, socket) });
+  }
+}
+
 /** A connection that has just become, or stopped being, an admin's. */
 export function tellAdmin(deps: ServerDeps, socket: ServerSocket): void {
   deps.notifier.stateTo(socket, { isAdmin: deps.adminSessionManager.isAdminSocket(socket), roomChat: roomChat(deps, socket) });

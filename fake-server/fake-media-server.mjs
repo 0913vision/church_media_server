@@ -174,9 +174,10 @@ export async function startFakeMediaServer(options = {}) {
   const attributes = [...Object.keys(state), 'isAdmin', 'chat', 'roomChat'];
   const commands = [
     'proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole', 'sendChat', 'sendChatTo', 'confirmChat',
+    'dismissChat',
   ];
 
-  /** Device id → { device, name, messages }, the one written in last at the end */
+  /** Device id → { device, name, offDashboard, messages }, the one written in last at the end */
   const threads = new Map();
   /** id → { id, name, hasKey, admin, showsChat, sockets } */
   const devices = new Map();
@@ -221,11 +222,12 @@ export async function startFakeMediaServer(options = {}) {
   }
 
   function addMessage(known, message) {
-    const thread = threads.get(known.id) ?? { device: known.id, name: known.name, messages: [] };
+    const thread = threads.get(known.id) ?? { device: known.id, name: known.name, offDashboard: false, messages: [] };
     thread.name = known.name;
     if (message.from === 'room') confirm(thread, thread.messages.length);
     if (!thread.messages.some((kept) => kept.from === message.from && kept.id === message.id)) {
       thread.messages.push(message);
+      if (message.from === 'device') thread.offDashboard = false;
       threads.delete(known.id);
       threads.set(known.id, thread);
     }
@@ -522,8 +524,18 @@ export async function startFakeMediaServer(options = {}) {
       tellChat(args.device);
       return null;
     },
+    async dismissChat(args) {
+      const thread = threads.get(args.device);
+      const last = thread?.messages.findIndex((message) => message.id === args.upTo) ?? -1;
+      if (last < 0) return 'invalidValue';
+      if (!thread.messages.slice(last + 1).some((message) => message.from === 'device')) thread.offDashboard = true;
+      for (const socket of io.sockets.sockets.values()) {
+        if (isAdmin(socket)) emitTo(socket, 'state', { roomChat: roomChat(socket) });
+      }
+      return null;
+    },
   };
-  const ADMIN_COMMANDS = new Set(['moveVolume', 'startScheduledFlow', 'stopFlow', 'sendChatTo', 'confirmChat']);
+  const ADMIN_COMMANDS = new Set(['moveVolume', 'startScheduledFlow', 'stopFlow', 'sendChatTo', 'confirmChat', 'dismissChat']);
 
   /** A rule set by refuse(): the next writes or invokes of that target are refused, whatever the state. */
   function ruled(target) {

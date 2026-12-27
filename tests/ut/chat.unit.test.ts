@@ -54,6 +54,38 @@ describe('The chat between a device and the broadcast room', () => {
     assert.equal(room.confirmUpTo(PHONE.id, '4'), false, 'the room\'s own is nothing to confirm');
   });
 
+  test('taken off the dashboard, a chat confirms nothing and is back once the device writes again', () => {
+    const { chat: room, boot } = chat();
+    const off = () => room.list().find((thread) => thread.device === PHONE.id)!.offDashboard;
+    room.fromDevice(PHONE, { id: '1', text: '하나' });
+    assert.equal(off(), false);
+    room.fromDevice(PHONE, { id: '2', text: '둘' });
+    assert.equal(room.dismissUpTo(PHONE.id, '1'), true);
+    assert.equal(off(), false, 'one the person had not seen keeps it on');
+    assert.equal(room.dismissUpTo(PHONE.id, '2'), true);
+    assert.equal(off(), true);
+    assert.ok(room.messagesOf(PHONE.id).every((message) => message.from === 'device' && !message.confirmed));
+    assert.equal(boot().list()[0]!.offDashboard, true, 'after a restart too');
+    room.fromDevice(PHONE, { id: '2', text: '둘' });
+    room.fromRoom(PHONE, { id: '3', text: '네' });
+    assert.equal(off(), true, 'neither one sent twice nor an answer puts it back');
+    room.fromDevice(PHONE, { id: '4', text: '넷' });
+    assert.equal(off(), false);
+    room.fromRoom(PHONE, { id: '5', text: '다섯' });
+    assert.equal(room.dismissUpTo(PHONE.id, '5'), true, 'up to the room\'s own');
+    assert.equal(off(), true);
+    assert.equal(room.dismissUpTo(PHONE.id, 'x'), false);
+    assert.equal(room.dismissUpTo(TABLET.id, '1'), false);
+  });
+
+  test('a file from before chats could be taken off the dashboard has them all on it', () => {
+    const { chat: room, boot, file } = chat();
+    room.fromDevice(PHONE, { id: '1', text: '하나' });
+    const [{ offDashboard: _, ...older }] = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify([older]));
+    assert.deepEqual(boot().list(), [{ ...older, offDashboard: false }]);
+  });
+
   test('a message past its days goes, and its thread with it; one device cannot fill the file', () => {
     const { chat: room, later } = chat();
     room.fromDevice(PHONE, { id: 'old', text: '오래된 것' });

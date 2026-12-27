@@ -67,6 +67,34 @@ describe('Writing to the broadcast room', () => {
     }
   });
 
+  test('a chat taken off the dashboard is told to the broadcast room, not to the phone', async () => {
+    const room = await admin('chat-room-dismiss');
+    const { app, id } = await phone('chat-phone-dismiss', room);
+    const offDashboard = (patch: StatePatch) => threads(patch).find((thread) => thread.device === id)?.offDashboard;
+    try {
+      const written = room.waitForState((patch) => offDashboard(patch) === false);
+      app.invoke('sendChat', { id: 'm1', text: '화면이 안 나옵니다' });
+      await written;
+      app.invoke('dismissChat', { device: id, upTo: 'm1' });
+      assert.equal(await app.waitForRejected('dismissChat'), RejectReason.NOT_ADMIN);
+      for (const args of [{ device: id, upTo: 'nothing' }, { device: 'key:none', upTo: 'm1' }, { device: id }]) {
+        room.invoke('dismissChat', args);
+        assert.equal(await room.waitForRejected('dismissChat'), RejectReason.INVALID_VALUE);
+      }
+      const quiet = app.expectNoState((patch) => patch.chat !== undefined, 500);
+      const off = room.waitForState((patch) => offDashboard(patch) === true);
+      room.invoke('dismissChat', { device: id, upTo: 'm1' });
+      await off;
+      assert.equal(await quiet, true);
+      const back = room.waitForState((patch) => offDashboard(patch) === false);
+      app.invoke('sendChat', { id: 'm2', text: '아직 안 나옵니다' });
+      await back;
+    } finally {
+      app.disconnect();
+      room.disconnect();
+    }
+  });
+
   test('taken while the panel is locked', async () => {
     const room = await admin('chat-room-lock');
     const { app } = await phone('chat-phone-locked', room);

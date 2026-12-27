@@ -264,8 +264,9 @@
     "ChatThread": {
       "description": "What one device and the broadcast room have written to each other, oldest first, never empty.",
       "fields": {
-        "device": { "type": "string", "description": "Device id, as in the devices attribute. Value to pass to sendChatTo and confirmChat." },
+        "device": { "type": "string", "description": "Device id, as in the devices attribute. Value to pass to sendChatTo, confirmChat and dismissChat." },
         "name": { "type": "string", "description": "The device's name when the last message was written" },
+        "offDashboard": { "type": "boolean", "description": "Whether a person took it off the dashboard with dismissChat. False again once the device writes something new; the broadcast room writing leaves it as it is." },
         "messages": { "type": "ChatMessage[]" }
       }
     },
@@ -919,7 +920,7 @@
       "access": "ro"
     },
     "roomChat": {
-      "description": "Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.",
+      "description": "Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo, confirmChat and dismissChat change it.",
       "type": "RoomChat",
       "access": "ro"
     },
@@ -1164,6 +1165,14 @@
       "args": {
         "device": { "type": "string", "description": "Device id from the thread" },
         "upTo": { "type": "string", "description": "Id of the last message seen" }
+      }
+    },
+    "dismissChat": {
+      "description": "Take a chat off the dashboard, on every screen of the broadcast room. Only that: nothing is confirmed, the device is told nothing, and the chat stays in roomChat with offDashboard true until the device writes again. Naming the last message on the screen keeps one that arrives as it is pressed from being missed: the chat then stays on. Refused with invalidValue for a message that is not in the device's thread.",
+      "permission": "admin",
+      "args": {
+        "device": { "type": "string", "description": "Device id from the thread" },
+        "upTo": { "type": "string", "description": "Id of the last message seen, the device's or the broadcast room's" }
       }
     },
     "moveVolume": {

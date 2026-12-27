@@ -310,8 +310,9 @@ class ChatThread(TypedDict):
     What one device and the broadcast room have written to each other, oldest
     first, never empty.
     """
-    device: str  # Device id, as in the devices attribute. Value to pass to sendChatTo and confirmChat.
+    device: str  # Device id, as in the devices attribute. Value to pass to sendChatTo, confirmChat and dismissChat.
     name: str  # The device's name when the last message was written
+    offDashboard: bool  # Whether a person took it off the dashboard with dismissChat. False again once the device writes something new; the broadcast room writing leaves it as it is.
     messages: list[ChatMessage]
 
 
@@ -998,7 +999,7 @@ class State(TypedDict):
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
     chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
-    roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.
+    roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo, confirmChat and dismissChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     contact: ContactOnDuty  # Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.
     contacts: ContactSetup  # Everyone who may be on duty and their hours, written whole. Kept across restarts. Refused with invalidValue for a lead without a name and a number, two services by one id or role, or hours in which two would be on duty at once.
@@ -1032,7 +1033,7 @@ class StatePatch(TypedDict, total=False):
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
     chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
-    roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.
+    roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo, confirmChat and dismissChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     contact: ContactOnDuty  # Who to call right now, told again whenever it changes: a service's contact in their hours, the lead outside them, or whoever an admin chose. A client keeps the last one, since the screen that needs it most is the one shown when the server cannot be reached. Read-only: chooseContact changes it.
     contacts: ContactSetup  # Everyone who may be on duty and their hours, written whole. Kept across restarts. Refused with invalidValue for a lead without a name and a number, two services by one id or role, or hours in which two would be on duty at once.
@@ -1474,6 +1475,19 @@ class ConfirmChatArgs(TypedDict):
     upTo: str  # Id of the last message seen
 
 
+class DismissChatArgs(TypedDict):
+    """
+    Take a chat off the dashboard, on every screen of the broadcast room. Only
+    that: nothing is confirmed, the device is told nothing, and the chat stays
+    in roomChat with offDashboard true until the device writes again. Naming
+    the last message on the screen keeps one that arrives as it is pressed
+    from being missed: the chat then stays on. Refused with invalidValue for a
+    message that is not in the device's thread.
+    """
+    device: str  # Device id from the thread
+    upTo: str  # Id of the last message seen, the device's or the broadcast room's
+
+
 class MoveVolumeArgs(TypedDict):
     """
     Move the volume to a level over a stretch of time, the way a hand slides a
@@ -1566,6 +1580,7 @@ COMMANDS: dict[str, dict] = {
     "sendChat": {"permission": "any"},
     "sendChatTo": {"permission": "admin"},
     "confirmChat": {"permission": "admin"},
+    "dismissChat": {"permission": "admin"},
     "moveVolume": {"permission": "admin"},
 }
 

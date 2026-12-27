@@ -18,7 +18,7 @@ after(() => stopServer());
 
 const MODELLED = ['playback', 'volume', 'mute', 'song', 'deck', 'loop', 'adminLock', 'audioLock', 'flow', 'isAdmin', 'console'] as const;
 const KEY_COMMANDS = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole'];
-const CHAT_COMMANDS = ['sendChat', 'sendChatTo', 'confirmChat'];
+const CHAT_COMMANDS = ['sendChat', 'sendChatTo', 'confirmChat', 'dismissChat'];
 
 type ConsoleEntry = { id: string; state: { kind: string; on?: boolean } };
 
@@ -269,6 +269,10 @@ async function runChat(target: Target, windowKeys = deviceKeys(), phoneKeys = de
     return chat?.kind === 'threads' ? (chat.threads.find((known) => known.device === id)?.messages ?? []) : [];
   };
   const seen = (client: KeyClient): string => words(thread(client.state.roomChat));
+  const offDashboard = (): boolean | undefined => {
+    const chat = room.state.roomChat as RoomChat;
+    return chat.kind === 'threads' ? chat.threads.find((known) => known.device === id)?.offDashboard : undefined;
+  };
   const own = (): string => {
     const chat = phone.state.chat as OwnChat | undefined;
     return chat?.kind === 'thread' ? words(chat.messages) : String(chat?.kind);
@@ -310,9 +314,18 @@ async function runChat(target: Target, windowKeys = deviceKeys(), phoneKeys = de
     await phone.until(() => own().endsWith('확인하겠습니다'));
     await room.until(() => seen(room) === own());
 
+    // Off the dashboard, which the phone is not told, until the phone writes again.
+    assert.equal(offDashboard(), false);
+    room.invoke('dismissChat', { device: id, upTo: 'r1' });
+    await room.until(() => offDashboard() === true);
+    phone.invoke('sendChat', { id: 'm3', text: '감사합니다' });
+    await room.until(() => offDashboard() === false);
+    await phone.until(() => own().endsWith('감사합니다'));
+
     // Refused: nothing to say, a message not there, and a device that does not show its chat.
     room.invoke('sendChatTo', { device: id, id: 'r2', text: '  ' });
     room.invoke('confirmChat', { device: id, upTo: 'none' });
+    room.invoke('dismissChat', { device: id, upTo: 'none' });
     room.invoke('sendChatTo', { device: deviceIdOf(windowKeys.publicKey), id: 'r3', text: '네' });
     await room.until(() => room.trace.filter((line) => line === 'rejected sendChatTo invalidValue').length === 2);
     return [...trace, ...room.trace.filter((line) => line.startsWith('rejected')).map((line) => `room ${line}`)];
@@ -330,8 +343,10 @@ const EXPECTED_CHAT = [
   'phone thread device:화면이 안 나옵니다✓',
   'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다',
   'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다',
+  'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다,device:감사합니다',
   'room rejected sendChatTo notAdmin',
-  'room rejected sendChatTo invalidValue', 'room rejected confirmChat invalidValue', 'room rejected sendChatTo invalidValue',
+  'room rejected sendChatTo invalidValue', 'room rejected confirmChat invalidValue', 'room rejected dismissChat invalidValue',
+  'room rejected sendChatTo invalidValue',
 ];
 
 type SongLevel = { id: string; title: string; volume: number };
