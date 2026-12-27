@@ -26,7 +26,7 @@ export function asContactsValues(value: unknown): ContactsValues | null {
 }
 
 /**
- * Who a client tells the user to call: whoever's hours these are, the lead (총괄) outside them, or whom a person chose.
+ * Who a client tells the user to call: whoever's hours these are, the lead (메인) outside them, or whom a person chose.
  *
  * Note(yoochan.kim): a choice by hand lasts until the hours next change, so one forgotten never keeps a service's own
  * contact from coming on. Hours are church time, as a service's are.

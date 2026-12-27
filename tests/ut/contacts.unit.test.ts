@@ -18,7 +18,7 @@ const { firstContacts } = await import('../../server/constants/contactConfig.ts'
 const { default: FileStateStore } = await import('../../server/state/FileStateStore.ts');
 type Values = ConstructorParameters<typeof Contacts>[0];
 
-const LEAD = { name: '총괄님', phone: '010-0000-0000' };
+const LEAD = { name: '메인님', phone: '010-0000-0000' };
 
 /** The user's three services, each with somebody to call. */
 function setup(): ContactSetup {
@@ -52,7 +52,7 @@ describe('Who is on duty', () => {
     ];
     for (const [date, clock, id] of cases) assert.equal(at(on(date, clock)).id, id, `${date}일 ${clock}`);
     assert.deepEqual(at(on(30, '20:00')), { id: 'wed', role: '수요예배', name: '수요예배님', phone: '010-1111-1111', chosen: { kind: 'hours' } });
-    assert.deepEqual(at(on(30, '22:00')), { id: 'lead', role: '총괄', ...LEAD, chosen: { kind: 'hours' } });
+    assert.deepEqual(at(on(30, '22:00')), { id: 'lead', role: '메인', ...LEAD, chosen: { kind: 'hours' } });
   });
 
   test('a service nobody has been given for leaves the lead on duty, and cannot be chosen', () => {
@@ -134,7 +134,7 @@ describe('What may be set', () => {
     assert.equal(change((s) => { s.lead.name = ' 김 '; })?.lead.name, '김');
   });
 
-  test('refused: no lead, a number that is none, one role or id twice, 총괄 again, bad hours', () => {
+  test('refused: no lead, a number that is none, one role or id twice, 메인 again, bad hours', () => {
     const bad: ((setup: ContactSetup) => void)[] = [
       (s) => { delete (s as Partial<ContactSetup>).lead; },
       (s) => { s.lead.name = ' '; },
@@ -142,7 +142,7 @@ describe('What may be set', () => {
       (s) => { s.lead.phone = '- -'; },
       (s) => { s.services[0]!.person = { kind: 'known', name: '김', phone: '' }; },
       (s) => { s.services[0]!.role = '금요예배'; },
-      (s) => { s.services[0]!.role = '총괄'; },
+      (s) => { s.services[0]!.role = '메인'; },
       (s) => { s.services[0]!.id = 'fri'; },
       (s) => { s.services[0]!.id = 'lead'; },
       (s) => { s.services[0]!.hours = [{ weekday: 'someday', from: '19:00', until: '20:00' }]; },

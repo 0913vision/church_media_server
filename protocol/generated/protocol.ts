@@ -187,7 +187,7 @@ export interface ServiceContact {
 }
 
 /**
- * Everyone a client may tell the user to call. The lead (총괄) is a field of its own
+ * Everyone a client may tell the user to call. The lead (메인) is a field of its own
  * because there is always one: on duty whenever nobody else is.
  */
 export interface ContactSetup {
@@ -203,7 +203,7 @@ export interface ContactSetup {
 export interface ContactOnDuty {
   /** lead, or a service contact's id */
   id: string;
-  /** 총괄, or the service contact's role */
+  /** 메인, or the service contact's role */
   role: string;
   name: string;
   phone: string;

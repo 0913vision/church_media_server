@@ -511,7 +511,7 @@ The contact for one service, such as 수요예배.
 
 ### ContactSetup
 
-Everyone a client may tell the user to call. The lead (총괄) is a field of its own because there is always one: on duty whenever nobody else is.
+Everyone a client may tell the user to call. The lead (메인) is a field of its own because there is always one: on duty whenever nobody else is.
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
@@ -525,7 +525,7 @@ Who to call right now.
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `id` | `string` | lead, or a service contact's id |
-| `role` | `string` | 총괄, or the service contact's role |
+| `role` | `string` | 메인, or the service contact's role |
 | `name` | `string` |  |
 | `phone` | `string` |  |
 | `chosen` | `ContactChosen` |  |

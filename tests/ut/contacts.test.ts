@@ -26,14 +26,14 @@ describe('Contacts over the wire', () => {
 
       // Note(yoochan.kim): with no hours the lead is on duty whatever day this runs on.
       const setup: ContactSetup = {
-        lead: { name: '총괄님', phone: '010-1234-5678' },
+        lead: { name: '메인님', phone: '010-1234-5678' },
         services: [{ id: 'special', role: '특별집회', person: { kind: 'known', name: '집회님', phone: '010-8765-4321' }, hours: [] }],
       };
       const saved = viewer.waitForState((patch) => patch.contacts?.services[0]?.id === 'special');
-      const lead = viewer.waitForState((patch) => patch.contact?.name === '총괄님');
+      const lead = viewer.waitForState((patch) => patch.contact?.name === '메인님');
       admin.write('contacts', setup);
       assert.deepEqual((await saved).contacts, setup);
-      assert.equal((await lead).contact!.role, '총괄');
+      assert.equal((await lead).contact!.role, '메인');
 
       const chosen = viewer.waitForState((patch) => patch.contact?.id === 'special');
       admin.invoke('chooseContact', { id: 'special' });

@@ -152,7 +152,7 @@ class ServiceContact(TypedDict):
 
 class ContactSetup(TypedDict):
     """
-    Everyone a client may tell the user to call. The lead (총괄) is a field of
+    Everyone a client may tell the user to call. The lead (메인) is a field of
     its own because there is always one: on duty whenever nobody else is.
     """
     lead: Contact
@@ -162,7 +162,7 @@ class ContactSetup(TypedDict):
 class ContactOnDuty(TypedDict):
     """Who to call right now."""
     id: str  # lead, or a service contact's id
-    role: str  # 총괄, or the service contact's role
+    role: str  # 메인, or the service contact's role
     name: str
     phone: str
     chosen: ContactChosen

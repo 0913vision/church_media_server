@@ -2,7 +2,7 @@ import type { Contact, ServiceContact } from '../protocol.ts';
 
 export const CONTACT_CONFIG = {
   /** Always there, and on duty whenever nobody else is */
-  LEAD: { ID: 'lead', ROLE: '총괄' },
+  LEAD: { ID: 'lead', ROLE: '메인' },
   MAX_SERVICES: 20,
   MAX_HOURS: 14,
   MAX_ID: 64,

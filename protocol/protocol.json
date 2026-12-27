@@ -139,7 +139,7 @@
       }
     },
     "ContactSetup": {
-      "description": "Everyone a client may tell the user to call. The lead (총괄) is a field of its own because there is always one: on duty whenever nobody else is.",
+      "description": "Everyone a client may tell the user to call. The lead (메인) is a field of its own because there is always one: on duty whenever nobody else is.",
       "fields": {
         "lead": { "type": "Contact" },
         "services": { "type": "ServiceContact[]", "description": "The others, in the order to show them, at most 20. No two may be on duty at one time." }
@@ -149,7 +149,7 @@
       "description": "Who to call right now.",
       "fields": {
         "id": { "type": "string", "description": "lead, or a service contact's id" },
-        "role": { "type": "string", "description": "총괄, or the service contact's role" },
+        "role": { "type": "string", "description": "메인, or the service contact's role" },
         "name": { "type": "string" },
         "phone": { "type": "string" },
         "chosen": { "type": "ContactChosen" }
