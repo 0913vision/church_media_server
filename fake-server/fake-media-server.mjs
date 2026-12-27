@@ -3,15 +3,17 @@
 // It speaks the same events with the same payloads, checks a device key the way the server does (the signature is
 // verified for real), and runs the Stream Deck keys' writes and commands with the server's refusals, in the server's
 // order, sending its patches in the order the server sends them: playback, volume, mute, the song, a volume move, a
-// calendar entry's run, and the X32 put where a service starts. It can also refuse anything, go silent, drop every
-// connection, restart, and stand in for a desk that is switched off or held. Only socket.io is needed.
+// calendar entry's run, the X32 put where a service starts, and the chat between devices and the broadcast room. It can
+// also refuse anything, go silent, drop every connection, restart, and stand in for a desk that is switched off or held.
+// Only socket.io is needed.
 // docs/CLIENTS.md says what a client must do; the contract test (tests/ut/fake-server.test.ts) runs one script against
 // this and the real server and compares them.
 //
-// Not modelled: the track library, where a song is (every play fades in, which the server does for its songs and for
-// a track picked up part-way), level measurement, a run's countdown, the fade a run makes taking the deck, and the
-// desk beyond the three inputs the server reports and their switches. An attribute or a command this fake does not
-// list in ready is one a client must treat as absent.
+// Not modelled: the devices attribute (devices() has the list), a chat message's 30 days, the track library, where a
+// song is (every play fades in, which the server does for its songs and for a track picked up part-way), level
+// measurement, a run's countdown, the fade a run makes taking the deck, and the desk beyond the three inputs the server
+// reports and their switches. An attribute or a command this fake does not list in ready is one a client must treat as
+// absent.
 //
 // In a test:   const fake = await startFakeMediaServer({ schedule: [...] }); ... await fake.close();
 // By hand:     node fake-server/fake-media-server.mjs 3999   (then type help)
@@ -45,6 +47,10 @@ const INPUTS = [
   { id: 'mic', label: '목사님 마이크', nominalDb: -2.5, strips: ['Ch 1', 'Ch 2'], adjustable: false, atStart: true },
   { id: 'ext', label: '외부입력', nominalDb: 0, strips: ['Aux 3', 'Aux 4'], adjustable: true, atStart: false },
 ];
+/** As on the server: the longest chat message, trimmed, and the longest id a client may give one. */
+const CHAT_MAX_LENGTH = 500;
+const CHAT_ID_MAX_LENGTH = 64;
+
 /** As on the server: the inputs a few tens of ms apart, then the main 500ms after the matrix. */
 const INPUT_STEP_MS = 50;
 const MAIN_DELAY_MS = 500;
@@ -111,6 +117,12 @@ function asVolumeMove(value) {
   return { to, overMs };
 }
 
+function asDraft({ id, text }) {
+  if (typeof id !== 'string' || id.length === 0 || id.length > CHAT_ID_MAX_LENGTH || typeof text !== 'string') return null;
+  const words = text.trim();
+  return words.length > 0 && words.length <= CHAT_MAX_LENGTH ? { id, text: words } : null;
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -159,10 +171,14 @@ export async function startFakeMediaServer(options = {}) {
     console: consoleNow(),
     ...structuredClone(options.state ?? {}),
   };
-  const attributes = [...Object.keys(state), 'isAdmin'];
-  const commands = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole'];
+  const attributes = [...Object.keys(state), 'isAdmin', 'chat', 'roomChat'];
+  const commands = [
+    'proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole', 'sendChat', 'sendChatTo', 'confirmChat',
+  ];
 
-  /** id → { id, name, hasKey, admin, sockets } */
+  /** Device id → { device, name, messages }, the one written in last at the end */
+  const threads = new Map();
+  /** id → { id, name, hasKey, admin, showsChat, sockets } */
   const devices = new Map();
   const granted = new Set(options.admins ?? []);
   const rules = [];
@@ -183,12 +199,47 @@ export async function startFakeMediaServer(options = {}) {
     Object.assign(state, patch);
     if (!silent && !closed) io.emit('state', patch);
   };
-  const fullState = (socket) => ({ ...structuredClone(state), isAdmin: socket.data.admin === true });
   const isAdmin = (socket) => socket.data.admin === true;
+  const ownChat = (socket) => (socket.data.proven
+    ? { kind: 'thread', messages: structuredClone(threads.get(socket.data.deviceId)?.messages ?? []) }
+    : { kind: 'unidentified' });
+  const roomChat = (socket) => (isAdmin(socket)
+    ? { kind: 'threads', threads: structuredClone([...threads.values()].reverse()) }
+    : { kind: 'notAdmin' });
+  const fullState = (socket) => ({
+    ...structuredClone(state), isAdmin: isAdmin(socket), chat: ownChat(socket), roomChat: roomChat(socket),
+  });
+  const tellAdmin = (socket) => emitTo(socket, 'state', { isAdmin: isAdmin(socket), roomChat: roomChat(socket) });
 
-  function device(id, name, hasKey) {
-    const known = devices.get(id) ?? { id, name, hasKey, admin: granted.has(id), sockets: new Set() };
+  /** As on the server: a message goes to the device whose it is and to admins, never to everyone. */
+  function tellChat(id) {
+    for (const socket of io.sockets.sockets.values()) {
+      const own = socket.data.proven && socket.data.deviceId === id;
+      if (!own && !isAdmin(socket)) continue;
+      emitTo(socket, 'state', { ...(own ? { chat: ownChat(socket) } : {}), ...(isAdmin(socket) ? { roomChat: roomChat(socket) } : {}) });
+    }
+  }
+
+  function addMessage(known, message) {
+    const thread = threads.get(known.id) ?? { device: known.id, name: known.name, messages: [] };
+    thread.name = known.name;
+    if (message.from === 'room') confirm(thread, thread.messages.length);
+    if (!thread.messages.some((kept) => kept.from === message.from && kept.id === message.id)) {
+      thread.messages.push(message);
+      threads.delete(known.id);
+      threads.set(known.id, thread);
+    }
+    tellChat(known.id);
+  }
+
+  function confirm(thread, count) {
+    for (const message of thread.messages.slice(0, count)) if (message.from === 'device') message.confirmed = true;
+  }
+
+  function device(id, name, hasKey, showsChat = false) {
+    const known = devices.get(id) ?? { id, name, hasKey, admin: granted.has(id), showsChat, sockets: new Set() };
     known.name = name;
+    known.showsChat = showsChat;
     devices.set(id, known);
     return known;
   }
@@ -388,12 +439,13 @@ export async function startFakeMediaServer(options = {}) {
       clearTimeout(socket.data.proofWait);
       socket.data.challenge = undefined;
       socket.data.proven = true;
-      const known = device(keyId(key), socket.data.client, true);
+      const known = device(keyId(key), socket.data.client, true, socket.data.showsChat);
       known.sockets.add(socket);
       socket.data.deviceId = known.id;
+      emitTo(socket, 'state', { chat: ownChat(socket) });
       if (known.admin) {
         socket.data.admin = true;
-        emitTo(socket, 'state', { isAdmin: true });
+        tellAdmin(socket);
       }
       return null;
     },
@@ -449,8 +501,29 @@ export async function startFakeMediaServer(options = {}) {
       await sleep(MAIN_DELAY_MS);
       return null;
     },
+    async sendChat(args, socket) {
+      const draft = asDraft(args);
+      if (!draft || !socket.data.proven) return 'invalidValue';
+      addMessage(devices.get(socket.data.deviceId), { from: 'device', ...draft, at: formatInstant(new Date()), confirmed: false });
+      return null;
+    },
+    async sendChatTo(args) {
+      const draft = asDraft(args);
+      const known = devices.get(args.device);
+      if (!draft || !known?.showsChat) return 'invalidValue';
+      addMessage(known, { from: 'room', ...draft, at: formatInstant(new Date()) });
+      return null;
+    },
+    async confirmChat(args) {
+      const thread = threads.get(args.device);
+      const last = thread?.messages.findIndex((message) => message.from === 'device' && message.id === args.upTo) ?? -1;
+      if (last < 0) return 'invalidValue';
+      confirm(thread, last + 1);
+      tellChat(args.device);
+      return null;
+    },
   };
-  const ADMIN_COMMANDS = new Set(['moveVolume', 'startScheduledFlow', 'stopFlow']);
+  const ADMIN_COMMANDS = new Set(['moveVolume', 'startScheduledFlow', 'stopFlow', 'sendChatTo', 'confirmChat']);
 
   /** A rule set by refuse(): the next writes or invokes of that target are refused, whatever the state. */
   function ruled(target) {
@@ -475,6 +548,7 @@ export async function startFakeMediaServer(options = {}) {
       const hello = asObject(payload);
       socket.data.client = typeof hello.client === 'string' ? hello.client : 'unknown';
       socket.data.accepted = hello.protocolVersion === PROTOCOL_VERSION;
+      socket.data.showsChat = hello.showsChat === true;
       socket.data.key = publicKeyOf(hello.deviceKey) ?? undefined;
       socket.data.challenge = randomBytes(32).toString('base64');
       emitTo(socket, 'ready', {
@@ -578,7 +652,7 @@ export async function startFakeMediaServer(options = {}) {
       known.admin = true;
       for (const socket of known.sockets) {
         socket.data.admin = true;
-        emitTo(socket, 'state', { isAdmin: true });
+        tellAdmin(socket);
       }
       return true;
     },
@@ -589,9 +663,16 @@ export async function startFakeMediaServer(options = {}) {
       known.admin = false;
       for (const socket of known.sockets) {
         socket.data.admin = false;
-        emitTo(socket, 'state', { isAdmin: false });
+        tellAdmin(socket);
       }
       return true;
+    },
+    /** A phone writing to the broadcast room, connected or not; returns its device id, for sendChatTo and confirmChat. */
+    phoneWrites(name, text) {
+      const id = `key:${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+      const known = devices.get(id) ?? device(id, name, true, true);
+      addMessage(known, { from: 'device', id: randomBytes(8).toString('hex'), text, at: formatInstant(new Date()), confirmed: false });
+      return id;
     },
     /** The next `times` writes or invokes of `target` are refused with `reason`, whatever the state. */
     refuse(target, reason, times = Infinity) {
@@ -640,7 +721,7 @@ export async function startFakeMediaServer(options = {}) {
 }
 
 const HELP = `commands:
-  state | devices | grant <id> | revoke <id>
+  state | devices | grant <id> | revoke <id> | phone <name> <text>
   refuse <target> <reason> [times] | refuse off
   silent | loud | drop | restart | set <json patch> | desk <json, e.g. {"answering":false}> | quit`;
 
@@ -667,6 +748,7 @@ async function main() {
       else if (word === 'devices') console.log(fake.devices());
       else if (word === 'grant') console.log(fake.grant(rest[0]));
       else if (word === 'revoke') console.log(fake.revoke(rest[0]));
+      else if (word === 'phone') console.log(fake.phoneWrites(rest[0], rest.slice(1).join(' ')));
       else if (word === 'refuse' && rest[0] === 'off') fake.refuseNothing();
       else if (word === 'refuse') fake.refuse(rest[0], rest[1], rest[2] ? Number(rest[2]) : Infinity);
       else if (word === 'silent') fake.silent(true);

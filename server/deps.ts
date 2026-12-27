@@ -14,6 +14,7 @@ import type Clock from './clock/Clock.ts';
 import type LevelMatcher from './level/LevelMatcher.ts';
 import type DeckSettings from './player/DeckSettings.ts';
 import type DeviceBook from './clients/DeviceBook.ts';
+import type Chat from './chat/Chat.ts';
 import type AppVersions from './update/AppVersions.ts';
 import type { ServerSocket } from './constants/socketConfig.ts';
 
@@ -45,6 +46,8 @@ export interface ServerDeps {
   deckSettings: DeckSettings;
   /** Every device that has connected, by its key or, without one, its name */
   devices: DeviceBook;
+  /** What each device and the broadcast room have written to each other; sent only through chat/chatTo.ts */
+  chat: Chat;
   /** Which app version the file server holds for each device */
   appVersions: AppVersions;
   /** Every connection open now, by socket id, so a grant reaches a device's connections at once */

@@ -28,6 +28,8 @@ export interface SocketData {
   accepted?: boolean;
   /** The public key it gave at hello, if any: it is known by it once proveDevice has signed the challenge. */
   deviceKey?: string;
+  /** Whether it said at hello that it shows its person the chat. */
+  showsChat?: boolean;
   /** What this connection's proveDevice must sign; used once. */
   challenge?: string;
   /** True once proveDevice has signed the challenge; a later failed proof leaves it so. */

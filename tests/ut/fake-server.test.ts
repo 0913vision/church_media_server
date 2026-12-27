@@ -5,7 +5,7 @@ import type { KeyObject } from 'node:crypto';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { SocketTestHelper, ensureServer, stopServer, TEST_ADMIN_PASSWORD } from './test-helpers.ts';
-import type { ScheduleEntry, StatePatch } from '../../server/protocol.ts';
+import type { ChatMessage, OwnChat, RoomChat, ScheduleEntry, StatePatch } from '../../server/protocol.ts';
 import type * as FakeModule from '../../fake-server/fake-media-server.mjs';
 
 // Note(yoochan.kim): loaded from its source folder, since tsc compiles only .ts into dist.
@@ -18,6 +18,7 @@ after(() => stopServer());
 
 const MODELLED = ['playback', 'volume', 'mute', 'song', 'deck', 'loop', 'adminLock', 'audioLock', 'flow', 'isAdmin', 'console'] as const;
 const KEY_COMMANDS = ['proveDevice', 'moveVolume', 'startScheduledFlow', 'stopFlow', 'initializeConsole'];
+const CHAT_COMMANDS = ['sendChat', 'sendChatTo', 'confirmChat'];
 
 type ConsoleEntry = { id: string; state: { kind: string; on?: boolean } };
 
@@ -66,8 +67,8 @@ class KeyClient {
     this.socket.on('rejected', ({ target, reason }: { target: string; reason: string }) => this.note(`rejected ${target} ${reason}`));
   }
 
-  hello(): void {
-    this.socket.emit('hello', { client: 'contract-key', protocolVersion: 3, deviceKey: this.keys.publicKey });
+  hello(showsChat = false): void {
+    this.socket.emit('hello', { client: 'contract-key', protocolVersion: 3, deviceKey: this.keys.publicKey, showsChat });
   }
 
   prove(): void {
@@ -255,6 +256,84 @@ async function runKeys(target: Target, keys = deviceKeys()): Promise<string[]> {
   }
 }
 
+/** The LLP window as an admin, and a phone whose chat it answers; returns what each was told, times left out. */
+async function runChat(target: Target, windowKeys = deviceKeys(), phoneKeys = deviceKeys()): Promise<string[]> {
+  const room = new KeyClient(target.url, windowKeys);
+  const phone = new KeyClient(target.url, phoneKeys);
+  const id = deviceIdOf(phoneKeys.publicKey);
+  const trace: string[] = [];
+  const words = (messages: ChatMessage[]): string =>
+    messages.map((message) => `${message.from}:${message.text}${message.from === 'device' && message.confirmed ? '✓' : ''}`).join(',');
+  const thread = (roomChat: unknown): ChatMessage[] => {
+    const chat = roomChat as RoomChat | undefined;
+    return chat?.kind === 'threads' ? (chat.threads.find((known) => known.device === id)?.messages ?? []) : [];
+  };
+  const seen = (client: KeyClient): string => words(thread(client.state.roomChat));
+  const own = (): string => {
+    const chat = phone.state.chat as OwnChat | undefined;
+    return chat?.kind === 'thread' ? words(chat.messages) : String(chat?.kind);
+  };
+  room.recording = true;
+  phone.recording = true;
+  phone.socket.on('state', (patch: StatePatch) => {
+    if (patch.chat) trace.push(`phone ${patch.chat.kind} ${patch.chat.kind === 'thread' ? words(patch.chat.messages) : ''}`);
+    if (patch.roomChat) trace.push(`phone room ${patch.roomChat.kind}`);
+  });
+  try {
+    for (const [client, showsChat] of [[room, false], [phone, true]] as const) {
+      await client.until(() => client.socket.connected);
+      client.hello(showsChat);
+      await client.until(() => client.ready !== undefined && 'roomChat' in client.state);
+      for (const name of ['chat', 'roomChat']) assert.ok((client.ready!.attributes as string[]).includes(name), name);
+      for (const name of CHAT_COMMANDS) assert.ok((client.ready!.commands as string[]).includes(name), name);
+    }
+    phone.invoke('sendChat', { id: 'm0', text: '키 확인 전' });
+    await phone.until(() => phone.trace.includes('rejected sendChat invalidValue'));
+    phone.prove();
+    await phone.until(() => own() === '');
+    room.invoke('sendChatTo', { device: id, id: 'r0', text: '관리자가 되기 전' });
+    await room.until(() => room.trace.includes('rejected sendChatTo notAdmin'));
+    room.prove();
+    await target.grant(deviceIdOf(windowKeys.publicKey));
+    await room.until(() => room.state.isAdmin === true);
+    assert.equal((room.state.roomChat as RoomChat).kind, 'threads', 'everybody\'s chat comes with admin');
+
+    phone.invoke('sendChat', { id: 'm1', text: ' 화면이 안 나옵니다 ' });
+    await room.until(() => seen(room) === 'device:화면이 안 나옵니다');
+    await phone.until(() => own() === seen(room));
+    room.invoke('confirmChat', { device: id, upTo: 'm1' });
+    await phone.until(() => own().endsWith('✓'));
+    phone.invoke('sendChat', { id: 'm1', text: '화면이 안 나옵니다' });
+    phone.invoke('sendChat', { id: 'm2', text: '소리도 안 납니다' });
+    await phone.until(() => own().endsWith('소리도 안 납니다'));
+    room.invoke('sendChatTo', { device: id, id: 'r1', text: '확인하겠습니다' });
+    await phone.until(() => own().endsWith('확인하겠습니다'));
+    await room.until(() => seen(room) === own());
+
+    // Refused: nothing to say, a message not there, and a device that does not show its chat.
+    room.invoke('sendChatTo', { device: id, id: 'r2', text: '  ' });
+    room.invoke('confirmChat', { device: id, upTo: 'none' });
+    room.invoke('sendChatTo', { device: deviceIdOf(windowKeys.publicKey), id: 'r3', text: '네' });
+    await room.until(() => room.trace.filter((line) => line === 'rejected sendChatTo invalidValue').length === 2);
+    return [...trace, ...room.trace.filter((line) => line.startsWith('rejected')).map((line) => `room ${line}`)];
+  } finally {
+    room.socket.disconnect();
+    phone.socket.disconnect();
+  }
+}
+
+const EXPECTED_CHAT = [
+  'phone unidentified ', 'phone room notAdmin',
+  'phone thread ',
+  'phone thread device:화면이 안 나옵니다',
+  'phone thread device:화면이 안 나옵니다✓',
+  'phone thread device:화면이 안 나옵니다✓',
+  'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다',
+  'phone thread device:화면이 안 나옵니다✓,device:소리도 안 납니다✓,room:확인하겠습니다',
+  'room rejected sendChatTo notAdmin',
+  'room rejected sendChatTo invalidValue', 'room rejected confirmChat invalidValue', 'room rejected sendChatTo invalidValue',
+];
+
 type SongLevel = { id: string; title: string; volume: number };
 
 /** What the key is told, each song changed to paused at its own level. */
@@ -353,6 +432,74 @@ describe('The fake media server against the real one', () => {
       });
       assert.deepEqual(trace, EXPECTED);
     } finally {
+      await fake.close();
+    }
+  });
+
+  test('the chat gives the LLP window and a phone the same answers, in the same order, from the real server and the fake', async () => {
+    const admin = new SocketTestHelper();
+    await admin.open('contract-chat-admin');
+    const authed = admin.waitForState((patch) => patch.isAdmin === true);
+    admin.invoke('authenticate', { password: TEST_ADMIN_PASSWORD });
+    await authed;
+    const none = async (): Promise<void> => {};
+    const [windowKeys, phoneKeys] = [deviceKeys(), deviceKeys()];
+    try {
+      assert.deepEqual(await runChat({
+        url: admin.url,
+        async grant(device) {
+          for (let tries = 0; tries < 40; tries++) {
+            if ((await admin.read()).devices?.some((known) => known.id === device && known.connected)) break;
+            await pause(50);
+          }
+          admin.invoke('grantDeviceAdmin', { id: device });
+        },
+        schedule: none,
+        power: none,
+      }, windowKeys, phoneKeys), EXPECTED_CHAT);
+    } finally {
+      await pause(100);
+      for (const keys of [windowKeys, phoneKeys]) admin.invoke('forgetDevice', { id: deviceIdOf(keys.publicKey) });
+      await pause(100);
+      admin.disconnect();
+    }
+
+    const fake = await startFakeMediaServer();
+    try {
+      assert.deepEqual(await runChat({
+        url: fake.url,
+        async grant(device) {
+          for (let tries = 0; tries < 40 && !fake.grant(device); tries++) await pause(50);
+        },
+        schedule: none,
+        power: none,
+      }), EXPECTED_CHAT);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  test('a phone the fake plays writes to the LLP window, which answers it', async () => {
+    const keys = deviceKeys();
+    const fake = await startFakeMediaServer({ admins: [deviceIdOf(keys.publicKey)] });
+    const key = new KeyClient(fake.url, keys);
+    key.socket.on('connect', () => key.hello());
+    key.socket.on('ready', () => key.prove());
+    const threads = () => {
+      const chat = key.state.roomChat as RoomChat | undefined;
+      return chat?.kind === 'threads' ? chat.threads : [];
+    };
+    try {
+      await key.until(() => key.state.isAdmin === true);
+      const device = fake.phoneWrites('본당 태블릿', '마이크가 안 나옵니다');
+      await key.until(() => threads()[0]?.name === '본당 태블릿');
+      key.invoke('sendChatTo', { device, id: 'r1', text: '확인하겠습니다' });
+      await key.until(() => threads()[0]!.messages.at(-1)!.from === 'room');
+      fake.phoneWrites('전도사님', '들리십니까');
+      await key.until(() => threads().length === 2);
+      assert.deepEqual(threads().map((thread) => thread.name), ['전도사님', '본당 태블릿'], 'the one written in last first');
+    } finally {
+      key.socket.disconnect();
       await fake.close();
     }
   });

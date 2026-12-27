@@ -223,7 +223,16 @@
         "address": { "type": "string", "description": "The network address it last connected from" },
         "firstSeen": { "type": "string", "description": "Instant it first connected" },
         "lastSeen": { "type": "string", "description": "Instant it last connected or left" },
-        "connected": { "type": "boolean", "description": "Whether it is connected now" }
+        "connected": { "type": "boolean", "description": "Whether it is connected now" },
+        "showsChat": { "type": "boolean", "description": "Whether it said at its last hello that it shows its person the chat: only such a device can be written to with sendChatTo, since anywhere else the message would never be read" }
+      }
+    },
+    "ChatThread": {
+      "description": "What one device and the broadcast room have written to each other, oldest first, never empty.",
+      "fields": {
+        "device": { "type": "string", "description": "Device id, as in the devices attribute. Value to pass to sendChatTo and confirmChat." },
+        "name": { "type": "string", "description": "The device's name when the last message was written" },
+        "messages": { "type": "ChatMessage[]" }
       }
     },
     "AppVersions": {
@@ -318,6 +327,61 @@
           "description": "At a time of its own — for an entry that holds the gate over something other than music.",
           "fields": {
             "at": { "type": "string", "description": "HH:MM or HH:MM:SS, church time" }
+          }
+        }
+      }
+    },
+    "ChatMessage": {
+      "description": "One message between a device and the broadcast room.",
+      "discriminator": "from",
+      "variants": {
+        "device": {
+          "description": "Written on the device.",
+          "fields": {
+            "id": { "type": "string", "description": "The id the device sent it under" },
+            "text": { "type": "string" },
+            "at": { "type": "string", "description": "Instant it reached the server" },
+            "confirmed": { "type": "boolean", "description": "Whether someone in the broadcast room has seen it: they confirmed it or wrote back" }
+          }
+        },
+        "room": {
+          "description": "Written in the broadcast room, on any admin's screen.",
+          "fields": {
+            "id": { "type": "string", "description": "The id the screen sent it under" },
+            "text": { "type": "string" },
+            "at": { "type": "string", "description": "Instant it reached the server" }
+          }
+        }
+      }
+    },
+    "OwnChat": {
+      "description": "This connection's own chat with the broadcast room.",
+      "discriminator": "kind",
+      "variants": {
+        "unidentified": {
+          "description": "This connection has not proved a device key, so the server cannot tell whose messages it may see. sendChat is refused. A device that gave a key gets its thread as soon as proveDevice succeeds.",
+          "fields": {}
+        },
+        "thread": {
+          "description": "The device's messages, oldest first; an empty list is a device that has written and been written nothing.",
+          "fields": {
+            "messages": { "type": "ChatMessage[]" }
+          }
+        }
+      }
+    },
+    "RoomChat": {
+      "description": "Every device's chat, as the broadcast room sees it.",
+      "discriminator": "kind",
+      "variants": {
+        "notAdmin": {
+          "description": "This connection is not an admin's, and other devices' messages are not shown to it.",
+          "fields": {}
+        },
+        "threads": {
+          "description": "One thread per device that has messages, the one written in last first.",
+          "fields": {
+            "threads": { "type": "ChatThread[]" }
           }
         }
       }
@@ -782,6 +846,16 @@
       "type": "KnownDevice[]",
       "access": "ro"
     },
+    "chat": {
+      "description": "What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.",
+      "type": "OwnChat",
+      "access": "ro"
+    },
+    "roomChat": {
+      "description": "Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.",
+      "type": "RoomChat",
+      "access": "ro"
+    },
     "appVersions": {
       "description": "Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.",
       "type": "AppVersions",
@@ -982,6 +1056,31 @@
         "id": { "type": "string", "description": "Device id from the devices attribute" }
       }
     },
+    "sendChat": {
+      "description": "Write to the broadcast room. The message has arrived once chat carries its id; the same id sent again changes nothing, so a client that heard nothing back sends it again as it was. Taken while the admin lock is held. Refused with invalidValue for an id not of 1-64 characters, a text empty or longer than 500 characters once trimmed, or a connection whose chat is unidentified.",
+      "permission": "any",
+      "args": {
+        "id": { "type": "string", "description": "An id the client makes, new for each message, such as a UUID" },
+        "text": { "type": "string" }
+      }
+    },
+    "sendChatTo": {
+      "description": "Write to one device from the broadcast room, whether it wrote first or not. Everything the device has written counts as confirmed. The same id sent again changes nothing. Refused with invalidValue for an id or a text sendChat would refuse, or a device not in the devices list or whose showsChat is false.",
+      "permission": "admin",
+      "args": {
+        "device": { "type": "string", "description": "Device id from the devices attribute" },
+        "id": { "type": "string", "description": "An id the client makes, new for each message, such as a UUID" },
+        "text": { "type": "string" }
+      }
+    },
+    "confirmChat": {
+      "description": "Tell a device that its messages have been seen, up to and including one. Naming the last one on the screen keeps a message that arrives as it is pressed from counting as seen. Refused with invalidValue for a message that is not in the device's thread or is not the device's own.",
+      "permission": "admin",
+      "args": {
+        "device": { "type": "string", "description": "Device id from the thread" },
+        "upTo": { "type": "string", "description": "Id of the last message seen" }
+      }
+    },
     "moveVolume": {
       "description": "Move the volume to a level over a stretch of time, the way a hand slides a fader; the volume attribute follows it as it goes, and the level it ends at is kept like any volume write. A paused deck is started at 0 and rises to the level (playback told as it starts), so '47 over 1s' is one press whether the music is on or not; a move to 0 only sets a paused deck's level. The device is busy for the whole move, as for a fade: audioLock is true from its start until it lands, and meanwhile every write to the deck (playback, volume, mute, song), another move, selectTrack and matchTrackLevel are refused with deviceBusy; a move to the level already playing still holds it for its length. A run taking the deck stops it where it is, the level reached kept. Refused with flowActive or levelMatching while a run or a measurement has the deck, deviceBusy during a fade or another move, and invalidValue for a move outside VolumeMove's ranges.",
       "permission": "admin",
@@ -997,7 +1096,8 @@
         "payload": {
           "client": { "type": "string", "description": "Human-readable device name shown to the admin, e.g. '본당 태블릿'" },
           "protocolVersion": { "type": "number" },
-          "deviceKey": { "type": "string?", "description": "The device's public key: an EC P-256 key as SPKI DER, base64, its private half kept where the app cannot read it out (Android Keystore). The device then proves it with proveDevice, and is known by it rather than by its name; until it does, it is not listed, and if it does not, it is listed by its name. Null, or left out by an app from before keys, for a device known by its name only." }
+          "deviceKey": { "type": "string?", "description": "The device's public key: an EC P-256 key as SPKI DER, base64, its private half kept where the app cannot read it out (Android Keystore). The device then proves it with proveDevice, and is known by it rather than by its name; until it does, it is not listed, and if it does not, it is listed by its name. Null, or left out by an app from before keys, for a device known by its name only." },
+          "showsChat": { "type": "boolean?", "description": "True when this client shows its person the chat attribute, so the broadcast room can write to it. Null, or left out, when it does not." }
         }
       },
       "read": {

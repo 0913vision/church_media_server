@@ -83,9 +83,12 @@ describe('Fade lengths and volume presets in the state file', () => {
 describe('Devices in the state file', () => {
   test('the list is read back after a restart; a damaged one starts afresh', () => {
     const file = scratchFile();
-    const device = { id: 'key:0123456789abcdef', name: 'Pro14', address: '192.168.0.128', firstSeen: at, lastSeen: at, hasKey: true, admin: true };
+    const device = { id: 'key:0123456789abcdef', name: 'Pro14', address: '192.168.0.128', firstSeen: at, lastSeen: at, hasKey: true, admin: true, showsChat: true };
     new FileStateStore(file).save({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], deskNotes: [], ...SETTINGS, devices: [device] });
     assert.deepEqual(new FileStateStore(file).load()?.devices, [device]);
+    const { showsChat: _, ...older } = device;
+    const before = new FileStateStore(scratchFile({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], devices: [older] })).load();
+    assert.deepEqual(before?.devices, [{ ...older, showsChat: false }], 'one from before the chat keeps its grant');
     const damaged = new FileStateStore(scratchFile({ ...PREFERENCES, clockOffsetSec: 0, deskJournal: [], devices: [{ name: 3 }] })).load();
     assert.deepEqual(damaged?.devices, []);
     assert.equal(damaged?.serverVolume, 47);

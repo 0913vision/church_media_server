@@ -30,10 +30,10 @@ class DeviceBook {
 
   /** A device that gave no key, or did not prove the one it gave: listed, never granted admin. */
   byName(name: string, address: string, socketId: string): void {
-    this.arrived({ id: nameId(name), name, hasKey: false }, address, socketId);
+    this.arrived({ id: nameId(name), name, hasKey: false, showsChat: false }, address, socketId);
   }
 
-  arrived(device: { id: string; name: string; hasKey: boolean }, address: string, socketId: string): void {
+  arrived(device: { id: string; name: string; hasKey: boolean; showsChat: boolean }, address: string, socketId: string): void {
     // Note(yoochan.kim): a connection is one device's; a key proven late moves it off the name it was listed by.
     for (const [id, sockets] of this.open) if (id !== device.id && sockets.delete(socketId) && sockets.size === 0) this.open.delete(id);
     const at = formatInstant(this.now());
@@ -63,6 +63,17 @@ class DeviceBook {
 
   isAdmin(id: string): boolean {
     return this.seen.get(id)?.admin === true;
+  }
+
+  /** Undefined for a device not listed. */
+  get(id: string): SeenDevice | undefined {
+    return this.seen.get(id);
+  }
+
+  /** The device a connection is, or undefined while it has not proved the key it gave. */
+  deviceOf(socketId: string): SeenDevice | undefined {
+    for (const [id, sockets] of this.open) if (sockets.has(socketId)) return this.seen.get(id);
+    return undefined;
   }
 
   /** The sockets a device has open now, to grant or take admin on at once. */

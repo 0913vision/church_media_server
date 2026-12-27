@@ -116,7 +116,8 @@ class FileStateStore implements StateStore {
       return typeof d?.id === 'string' && typeof d.name === 'string' && typeof d.address === 'string'
         && isWireInstant(d.firstSeen) && isWireInstant(d.lastSeen) && typeof d.hasKey === 'boolean' && typeof d.admin === 'boolean';
     };
-    if (Array.isArray(value) && value.every(isDevice)) return value;
+    // Note(yoochan.kim): a device kept from before the chat says at its next hello whether it shows one.
+    if (Array.isArray(value) && value.every(isDevice)) return value.map((device) => ({ ...device, showsChat: device.showsChat === true }));
     log.error('stateStore', null, 'Device list unreadable; started afresh', { filePath: this.filePath });
     return [];
   }

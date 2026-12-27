@@ -659,7 +659,8 @@ describe('A countdown for the band alone', () => {
     let chosen = [6, 8];
     const t0 = Date.now();
     let during: Record<string, number> = {};
-    setTimeout(() => { chosen = [3]; }, 200);
+    // Note(yoochan.kim): well before the block opens, which is at 200 (0.8s ahead of the count).
+    setTimeout(() => { chosen = [3]; }, 50);
     setTimeout(() => {
       void values(desk, ['/auxin/05/mix/03/on', '/auxin/05/mix/06/on', '/auxin/05/mix/08/on']).then((now) => { during = now; });
     }, t0 + 1200 - Date.now());

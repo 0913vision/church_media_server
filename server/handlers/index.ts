@@ -3,7 +3,7 @@ import type { AttributeName, CommandName, StatePatch } from '../protocol.ts';
 import { ADMIN_CONTACT } from '../constants/contactConfig.ts';
 import type { ServerSocket } from '../constants/socketConfig.ts';
 import type { ServerDeps } from '../deps.ts';
-import { ATTRIBUTE_IMPL, IMPLEMENTED_ATTRIBUTES, readState } from '../device/attributes.ts';
+import { ATTRIBUTE_IMPL,IMPLEMENTED_ATTRIBUTES, readState } from '../device/attributes.ts';
 import { COMMAND_IMPL, IMPLEMENTED_COMMANDS } from '../device/commands.ts';
 import { log } from '../utils/logger.ts';
 import { actingAs } from '../console/deskActor.ts';
@@ -27,10 +27,10 @@ function runKey(socket: ServerSocket, target: string, value: unknown): string {
   return `${socket.id}:${target}:${JSON.stringify(value ?? null, (_key, inner: unknown) => (typeof inner === 'number' ? undefined : inner))}`;
 }
 
-/** Masked because the admin web shows the log; commas become spaces since a log line separates fields with them. */
+/** Passwords and a chat's words masked because the admin web shows the log; commas become spaces since a log line separates fields with them. */
 function brief(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value;
-  const text = JSON.stringify(value, (key, inner: unknown) => (/password/i.test(key) ? '***' : inner)).replace(/,/g, ' ');
+  const text = JSON.stringify(value, (key, inner: unknown) => (/password|^text$/i.test(key) ? '***' : inner)).replace(/,/g, ' ');
   return text.length > 200 ? `${text.slice(0, 200)}…` : text;
 }
 
@@ -54,6 +54,7 @@ const registerHello = (socket: ServerSocket, deps: ServerDeps): void => {
 
       socket.data.client = client;
       socket.data.accepted = accepted;
+      socket.data.showsChat = parsed?.showsChat === true;
       // Note(yoochan.kim): a key is only taken on its word once proveDevice signs this; a bad one leaves the name.
       const keyed = parsed?.deviceKey !== undefined && parsed.deviceKey !== null;
       const key = publicKeyOf(parsed?.deviceKey);

@@ -369,6 +369,27 @@ export interface KnownDevice {
   lastSeen: string;
   /** Whether it is connected now */
   connected: boolean;
+  /**
+   * Whether it said at its last hello that it shows its person the chat: only such a
+   * device can be written to with sendChatTo, since anywhere else the message would
+   * never be read
+   */
+  showsChat: boolean;
+}
+
+/**
+ * What one device and the broadcast room have written to each other, oldest first,
+ * never empty.
+ */
+export interface ChatThread {
+  /**
+   * Device id, as in the devices attribute. Value to pass to sendChatTo and
+   * confirmChat.
+   */
+  device: string;
+  /** The device's name when the last message was written */
+  name: string;
+  messages: ChatMessage[];
 }
 
 /** The panel app's version for each device it is made for. */
@@ -476,6 +497,52 @@ export type ScheduleUntil =
 export const ScheduleUntilKind = {
   MUSIC: 'music',
   CLOCK: 'clock',
+} as const;
+
+/** One message between a device and the broadcast room. */
+export type ChatMessage =
+  /** Written on the device. */
+  | { from: 'device'; id: string; text: string; at: string; confirmed: boolean }
+  /** Written in the broadcast room, on any admin's screen. */
+  | { from: 'room'; id: string; text: string; at: string }
+  ;
+export const ChatMessageKind = {
+  DEVICE: 'device',
+  ROOM: 'room',
+} as const;
+
+/** This connection's own chat with the broadcast room. */
+export type OwnChat =
+  /**
+   * This connection has not proved a device key, so the server cannot tell whose
+   * messages it may see. sendChat is refused. A device that gave a key gets its thread
+   * as soon as proveDevice succeeds.
+   */
+  | { kind: 'unidentified' }
+  /**
+   * The device's messages, oldest first; an empty list is a device that has written
+   * and been written nothing.
+   */
+  | { kind: 'thread'; messages: ChatMessage[] }
+  ;
+export const OwnChatKind = {
+  UNIDENTIFIED: 'unidentified',
+  THREAD: 'thread',
+} as const;
+
+/** Every device's chat, as the broadcast room sees it. */
+export type RoomChat =
+  /**
+   * This connection is not an admin's, and other devices' messages are not shown to
+   * it.
+   */
+  | { kind: 'notAdmin' }
+  /** One thread per device that has messages, the one written in last first. */
+  | { kind: 'threads'; threads: ChatThread[] }
+  ;
+export const RoomChatKind = {
+  NOT_ADMIN: 'notAdmin',
+  THREADS: 'threads',
 } as const;
 
 /**
@@ -995,6 +1062,19 @@ export const ATTRIBUTES = {
    */
   devices: { access: 'ro' },
   /**
+   * What this connection's device and the broadcast room have written to each other.
+   * Per-connection, so it is only ever sent to the device whose chat it is. Messages
+   * are kept 30 days, across restarts, the last 300 of each device. Read-only:
+   * sendChat adds to it.
+   */
+  chat: { access: 'ro' },
+  /**
+   * Every device's chat, for the broadcast room. Per-connection: an admin's connection
+   * gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo
+   * and confirmChat change it.
+   */
+  roomChat: { access: 'ro' },
+  /**
    * Which version of the panel app the server has to give, for each device it is made
    * for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs
    * themselves and looked at again every few minutes, so a new release needs nothing
@@ -1283,6 +1363,28 @@ export const COMMANDS = {
    */
   forgetDevice: { permission: 'admin' },
   /**
+   * Write to the broadcast room. The message has arrived once chat carries its id; the
+   * same id sent again changes nothing, so a client that heard nothing back sends it
+   * again as it was. Taken while the admin lock is held. Refused with invalidValue for
+   * an id not of 1-64 characters, a text empty or longer than 500 characters once
+   * trimmed, or a connection whose chat is unidentified.
+   */
+  sendChat: { permission: 'any' },
+  /**
+   * Write to one device from the broadcast room, whether it wrote first or not.
+   * Everything the device has written counts as confirmed. The same id sent again
+   * changes nothing. Refused with invalidValue for an id or a text sendChat would
+   * refuse, or a device not in the devices list or whose showsChat is false.
+   */
+  sendChatTo: { permission: 'admin' },
+  /**
+   * Tell a device that its messages have been seen, up to and including one. Naming
+   * the last one on the screen keeps a message that arrives as it is pressed from
+   * counting as seen. Refused with invalidValue for a message that is not in the
+   * device's thread or is not the device's own.
+   */
+  confirmChat: { permission: 'admin' },
+  /**
    * Move the volume to a level over a stretch of time, the way a hand slides a fader;
    * the volume attribute follows it as it goes, and the level it ends at is kept like
    * any volume write. A paused deck is started at 0 and rises to the level (playback
@@ -1506,6 +1608,19 @@ export interface State {
    */
   devices: KnownDevice[];
   /**
+   * What this connection's device and the broadcast room have written to each other.
+   * Per-connection, so it is only ever sent to the device whose chat it is. Messages
+   * are kept 30 days, across restarts, the last 300 of each device. Read-only:
+   * sendChat adds to it.
+   */
+  chat: OwnChat;
+  /**
+   * Every device's chat, for the broadcast room. Per-connection: an admin's connection
+   * gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo
+   * and confirmChat change it.
+   */
+  roomChat: RoomChat;
+  /**
    * Which version of the panel app the server has to give, for each device it is made
    * for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs
    * themselves and looked at again every few minutes, so a new release needs nothing
@@ -1572,6 +1687,9 @@ export type InvokeRequest =
   | { command: 'grantDeviceAdmin'; args: { id: string } }
   | { command: 'revokeDeviceAdmin'; args: { id: string } }
   | { command: 'forgetDevice'; args: { id: string } }
+  | { command: 'sendChat'; args: { id: string; text: string } }
+  | { command: 'sendChatTo'; args: { device: string; id: string; text: string } }
+  | { command: 'confirmChat'; args: { device: string; upTo: string } }
   | { command: 'moveVolume'; args: { move: VolumeMove } }
   ;
 
@@ -1602,6 +1720,11 @@ export interface C2SPayloads {
      * out by an app from before keys, for a device known by its name only.
      */
     deviceKey: string | null;
+    /**
+     * True when this client shows its person the chat attribute, so the broadcast room
+     * can write to it. Null, or left out, when it does not.
+     */
+    showsChat: boolean | null;
   };
   /**
    * Ask for every attribute value, for example after waking from background. There is

@@ -24,6 +24,7 @@ export interface FakeDevice {
   name: string;
   hasKey: boolean;
   admin: boolean;
+  showsChat: boolean;
   connected: boolean;
 }
 
@@ -36,6 +37,7 @@ export interface FakeMediaServer {
   devices(): FakeDevice[];
   grant(id: string): boolean;
   revoke(id: string): boolean;
+  phoneWrites(name: string, text: string): string;
   refuse(target: string, reason: string, times?: number): void;
   refuseNothing(): void;
   silent(on?: boolean): void;

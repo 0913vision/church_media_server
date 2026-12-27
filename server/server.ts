@@ -10,6 +10,7 @@ import { countdownDesk } from './console/countdownDesk.ts';
 import type { DeckSettingsValues } from './player/DeckSettings.ts';
 import DeviceBook from './clients/DeviceBook.ts';
 import type { SeenDevice } from './clients/DeviceBook.ts';
+import Chat from './chat/Chat.ts';
 import type { PlayerConfig } from './constants/playerConfig.ts';
 import { PlaybackState } from './protocol.ts';
 import Player from './player/Player.ts';
@@ -155,6 +156,7 @@ class MediaServer {
       persist();
     }, () => notifier.state({ devices: devices.list() }));
     const connections = new Map<string, ServerSocket>();
+    const chat = new Chat(requireEnv('CHAT_FILE_PATH'), () => clock.now());
 
     const player = new Player(
       new AudioDevice(new MpvClient(), initialConfig.currentSong, trackLibrary.songFiles(), () => ({
@@ -251,6 +253,7 @@ class MediaServer {
       levelMatcher,
       deckSettings,
       devices,
+      chat,
       appVersions,
       connections,
     };

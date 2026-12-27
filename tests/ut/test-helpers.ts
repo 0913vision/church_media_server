@@ -32,6 +32,8 @@ export const SCRATCH_TRACK_ID = 'test-scratch';
 export const SCRATCH_TRACK_FILE = path.join(TEST_AUDIO_DIR, 'scratch.mp3');
 // Note(yoochan.kim): starts empty for the same reason, so a saved flow never writes the one this building runs on.
 const TEST_SCHEDULE_FILE_PATH = path.join(os.tmpdir(), `cms-test-schedule-${process.pid}.json`);
+// Note(yoochan.kim): a temp file, so a test's messages never join this machine's own.
+const TEST_CHAT_FILE_PATH = path.join(os.tmpdir(), `cms-test-chat-${process.pid}.json`);
 // Note(yoochan.kim): declared here, not read from .env, which keeps a developer's own config out of the test run.
 const TEST_ADMIN_CONTACT_NAME = process.env.ADMIN_CONTACT_NAME ?? '테스트 담당자';
 const TEST_ADMIN_CONTACT_PHONE = process.env.ADMIN_CONTACT_PHONE ?? '010-0000-0000';
@@ -102,6 +104,7 @@ export async function ensureServer(): Promise<void> {
   process.env.TRACKS_AUDIO_DIR = TEST_AUDIO_DIR;
   process.env.YTDLP_PATH = TEST_YTDLP_PATH;
   process.env.SCHEDULE_FILE_PATH = TEST_SCHEDULE_FILE_PATH;
+  process.env.CHAT_FILE_PATH = TEST_CHAT_FILE_PATH;
   process.env.ADMIN_CONTACT_NAME = TEST_ADMIN_CONTACT_NAME;
   process.env.ADMIN_CONTACT_PHONE = TEST_ADMIN_CONTACT_PHONE;
   process.env.FILESERVER_URL = TEST_FILESERVER_URL;
@@ -137,6 +140,7 @@ export async function stopServer(): Promise<void> {
     startedServer = null;
     fs.rmSync(TEST_TRACKS_MANIFEST_PATH, { force: true });
     fs.rmSync(TEST_SCHEDULE_FILE_PATH, { force: true });
+    fs.rmSync(TEST_CHAT_FILE_PATH, { force: true });
     fs.rmSync(TEST_AUDIO_DIR, { recursive: true, force: true });
   }
 }
@@ -220,11 +224,11 @@ export class SocketTestHelper {
   // --- protocol v1 helpers ---
 
   /** A client must say hello before the server takes writes or invokes, so nearly every test starts here. */
-  async open(client = 'test-client', deviceKey?: string): Promise<{ ready: S2CPayloads['ready']; state: StatePatch }> {
+  async open(client = 'test-client', deviceKey?: string, showsChat = false): Promise<{ ready: S2CPayloads['ready']; state: StatePatch }> {
     await this.connect();
     const readyP = this.waitFor<S2CPayloads['ready']>(S2C.READY);
     const stateP = this.waitFor<StatePatch>(S2C.STATE);
-    this.socket!.emit(C2S.HELLO, { client, protocolVersion: PROTOCOL_VERSION, ...(deviceKey ? { deviceKey } : {}) });
+    this.socket!.emit(C2S.HELLO, { client, protocolVersion: PROTOCOL_VERSION, ...(deviceKey ? { deviceKey } : {}), ...(showsChat ? { showsChat } : {}) });
     return { ready: await readyP, state: await stateP };
   }
 

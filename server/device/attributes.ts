@@ -5,6 +5,7 @@ import type { ServerDeps } from '../deps.ts';
 import { isWireInstant } from '../utils/instant.ts';
 import { HOLD_LIMIT_MS } from '../lock/AdminSession.ts';
 import { asVolumePresets } from '../player/volumeMoves.ts';
+import { ownChat, roomChat } from '../chat/chatTo.ts';
 import { countdownBuses } from '../console/countdownDesk.ts';
 
 /** Tagged so the caller must look at which it is, and so an attribute can say why it said no. */
@@ -372,6 +373,15 @@ export const ATTRIBUTE_IMPL: Record<AttributeName, AttributeSpec> = {
 
   devices: {
     read: (deps) => deps.devices.list(),
+  },
+
+  // Note(yoochan.kim): both per connection, so a patch to everyone must never carry them.
+  chat: {
+    read: (deps, socket) => ownChat(deps, socket),
+  },
+
+  roomChat: {
+    read: (deps, socket) => roomChat(deps, socket),
   },
 
   appVersions: {

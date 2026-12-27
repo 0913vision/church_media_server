@@ -36,7 +36,8 @@ Rules that follow from it:
 
 - A `write` or `invoke` before `hello` is refused with `protocolMismatch`. `read` works at any time.
 - `state` patches go to every connection, so one may arrive before your full state. Build your picture from the
-  full state that follows `ready`; anything earlier is in it.
+  full state that follows `ready`; anything earlier is in it. Only `isAdmin`, `chat` and `roomChat` are told to one
+  connection as its own.
 - A reconnect is a new connection: nothing is replayed. Say hello again, prove again, and replace everything you
   held with the new full state. `isAdmin` is false until the new proof.
 
@@ -69,8 +70,9 @@ socket.on('ready', (ready) => {
 });
 ```
 
-- Proved and granted: `state {isAdmin: true}`. Proved and not granted: nothing comes back; the device is listed in
-  the 기기 tab as `DEVICE_ID` with its name. A bad signature: `rejected {target: 'proveDevice', reason:
+- Proved: `state {chat}` with the device's own chat, which the LLP window ignores. Proved and granted: then
+  `state {isAdmin: true, roomChat}` too. Proved and not granted: nothing more comes back; the device is listed in the
+  기기 tab as `DEVICE_ID` with its name. A bad signature: `rejected {target: 'proveDevice', reason:
   'invalidValue'}`, and it is listed by its name, which can never be granted.
 - **Granting** is the user's, in the admin web's 기기 tab: the row with this name and `DEVICE_ID`, the 관리자 box.
   `isAdmin: true` arrives at once on the open connection, and on every later one after its proof; it survives server
@@ -85,7 +87,7 @@ Client to server, each one object:
 
 | Event | Payload |
 |---|---|
-| `hello` | `{client: string, protocolVersion: 3, deviceKey?: string}` |
+| `hello` | `{client: string, protocolVersion: 3, deviceKey?: string, showsChat?: boolean}`: `showsChat` only for a client with a chat screen of its own (§6) |
 | `read` | `{}`: the full state comes back as `state`, to you only |
 | `write` | `{field: string, value: any}`: one attribute |
 | `invoke` | `{command: string, args: object}`: one command |
@@ -177,7 +179,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 
 - **Which id:** the calendar is the `schedule` attribute, `ScheduleEntry[]`:
   `{id, name, weekdays: ['mon'..'sun'], autoStart, lock: {at: 'HH:MM[:SS]', until: {kind: 'music'} | {kind: 'clock', at}}, parts}`.
-  There is no "today's service" command (see §7). The key has to name an entry: a setting picked from `schedule` by
+  There is no "today's service" command (see §8). The key has to name an entry: a setting picked from `schedule` by
   `name`, or worked out as the one entry whose `weekdays` include today (by `ping.at`) and whose window has not
   closed; with two, it has to ask.
 - **Then:** at once `state {flow: {phase: 'waiting', id, name, startsAt}}`. At `lock.at` (at once, if pressed after
@@ -242,12 +244,39 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
 | `schedule` | Entry names and ids for key 4 |
 | `adminLock` | The gate: on for a run's window, or an admin's own hold |
 
-## 6. The fake server
+## 6. The broadcast room's chat
+
+People write from the phone app to the broadcast room, and the broadcast room answers, or writes first. The room's side
+is the admin web and the LLP window: any admin connection sees every device's chat, so what one of them confirms or
+answers shows in the other. No phone sees another's.
+
+- **`roomChat`**, sent to each connection as its own: `{kind: 'notAdmin'}` until this connection is admin, then
+  `{kind: 'threads', threads: [{device, name, messages}]}`, the one written in last first. It arrives in the same patch
+  as `isAdmin`, and again whole on every change to anyone's chat: replace what you held.
+- **A message** is `{from: 'device', id, text, at, confirmed}`, or `{from: 'room', id, text, at}`; oldest first, `at` in
+  church time, `text` with the line breaks as typed. Messages are kept 30 days, at most 300 a device. A thread with none
+  left is not listed.
+- **Not yet seen by the room:** the `device` messages with `confirmed: false`.
+- **Confirming:** `invoke {command: 'confirmChat', args: {device, upTo}}`, `upTo` the `id` of the last `device` message
+  the person was shown. That one and the ones before it become `confirmed: true`, which the phone is told; a message
+  that arrived meanwhile stays unconfirmed. Sent when a person presses for it, not when a window happens to be open.
+- **Answering:** `invoke {command: 'sendChatTo', args: {device, id, text}}`. `id` is yours, 1 to 64 characters and new for
+  each message (`crypto.randomUUID()`); sending the same one again after a dropped connection adds nothing twice. `text`
+  is 1 to 500 characters once trimmed. An answer also confirms everything the device wrote before it. It has landed when
+  `roomChat` holds your `id`.
+- **Writing first** is the same command. Only a device that shows its chat can be written to: `showsChat: true` in the
+  `devices` attribute (`{id, name, connected, showsChat, ...}`).
+- **Refused:** `notAdmin`; `invalidValue` for an empty or too long text, a bad id, a device that is not listed or does not
+  show its chat, or an `upTo` that is not one of its messages. The admin gate and `audioLock` do not matter here.
+- The LLP window is not a phone: leave `showsChat` out of its `hello`. `chat` and `sendChat` are the phone app's side of
+  the same thing (`PROTOCOL.md`).
+
+## 7. The fake server
 
 `fake-server/fake-media-server.mjs`: one file, Node 18 or later, needs only `socket.io`. It speaks the same events and
 payloads, verifies device keys for real, and answers the four keys with the server's refusals in the server's order.
 `fake-server/fake-media-server.d.mts` has its types. `tests/ut/fake-server.test.ts` runs one script (handshake, proof,
-the four keys, their refusals) against the real server and the fake and requires the same answers in the same order,
+the four keys, their refusals) and one of the chat against the real server and the fake and requires the same answers in the same order,
 so the fake cannot drift from the server unnoticed.
 
 ```js
@@ -260,6 +289,7 @@ fake.silent();        // answers nothing, sends no ping or patch, keeps the conn
 fake.drop();          // closes every connection as a Wi-Fi drop does; socket.io-client reconnects by itself
 fake.restart();       // as the server restarting: paused, gate open, no run, connections closed
 fake.desk({ answering: false });  // the X32 switched off (consoleSilent); { held: true } a countdown holding it; { on: { aux: false } } a hand at it
+fake.phoneWrites('본당 태블릿', '화면이 안 나옵니다');  // a phone writing to the room; returns its device id, for sendChatTo and confirmChat
 fake.set({ flow: { phase: 'idle' } });  // change attributes as the server would on its own, telling everyone
 fake.state(); fake.devices(); fake.received;  // what it holds, who connected, everything clients sent
 await fake.close();
@@ -274,14 +304,14 @@ By hand, for trying a real Stream Deck against it: `node fake-server/fake-media-
 It starts with one gate-only entry, `demo`, runnable all day.
 
 It models `playback`, `volume`, `mute`, `song`, `deck`, `loop` (read only), `adminLock`, `audioLock`, `isAdmin`,
-`flow`, `schedule` and `console`, and the commands `proveDevice`, `moveVolume`, `startScheduledFlow`, `stopFlow` and
-`initializeConsole`. A run's gate, its music phases and the deck taken and given back follow the entry's times on the
+`flow`, `schedule`, `console`, `chat` and `roomChat`, and the commands `proveDevice`, `moveVolume`, `startScheduledFlow`,
+`stopFlow`, `initializeConsole`, `sendChat`, `sendChatTo` and `confirmChat`. A run's gate, its music phases and the deck taken and given back follow the entry's times on the
 machine's clock, a read during its music reporting its track as the server does. Every play fades in over
 `fadeInMs` (the server does so for its songs, and for a track only when picked up part-way). The fade a run makes
-taking the deck, a countdown, the track library, the desk beyond its three inputs' switches, 외부입력's level and the
+taking the deck, a countdown, the `devices` attribute, the track library, the desk beyond its three inputs' switches, 외부입력's level and the
 rest are not modelled and are not listed in its `ready`.
 
-## 7. Gaps and open questions
+## 8. Gaps and open questions
 
 1. **Which entry key 4 starts** is the client's to work out (§5). If the user wants one press to mean "today's
    service", the server can take a command for it; it is not built, since nobody has asked.

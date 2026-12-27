@@ -12,6 +12,8 @@ import { DeskHeldError } from '../console/DeskHolds.ts';
 import { DeskSilentError } from '../console/MixerConsole.ts';
 import { asVolumeMove } from '../player/volumeMoves.ts';
 import { keyId, publicKeyOf, signedBy } from '../clients/deviceKeys.ts';
+import { asDraft } from '../chat/Chat.ts';
+import { ownChat, tellAdmin, tellChat } from '../chat/chatTo.ts';
 import { log } from '../utils/logger.ts';
 
 /** Tagged, as the protocol is, so success and failure are both something the caller has to look at. */
@@ -74,7 +76,7 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
 
       deps.adminSessionManager.addAdminSocket(socket);
       // Note(yoochan.kim): isAdmin is per-connection, so it goes only to the client it describes.
-      deps.notifier.stateTo(socket, { isAdmin: true });
+      tellAdmin(deps, socket);
       log.info('command', socket, 'Socket authenticated as admin');
       return DONE;
     },
@@ -439,11 +441,14 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       socket.data.challenge = undefined;
       socket.data.proven = true;
       const id = keyId(key);
-      deps.devices.arrived({ id, name: socket.data.client ?? 'unknown', hasKey: true }, socket.handshake.address, socket.id);
+      deps.devices.arrived({
+        id, name: socket.data.client ?? 'unknown', hasKey: true, showsChat: socket.data.showsChat === true,
+      }, socket.handshake.address, socket.id);
+      deps.notifier.stateTo(socket, { chat: ownChat(deps, socket) });
       log.info('command', socket, 'Device proved its key', { id });
       if (deps.devices.isAdmin(id)) {
         deps.adminSessionManager.addAdminSocket(socket);
-        deps.notifier.stateTo(socket, { isAdmin: true });
+        tellAdmin(deps, socket);
         log.info('command', socket, 'Socket admin by its device\'s grant', { id });
       }
       return DONE;
@@ -456,7 +461,7 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       if (typeof id !== 'string' || !deps.devices.grant(id)) return refuse(RejectReason.INVALID_VALUE);
       for (const socket of connectionsOf(id, deps)) {
         deps.adminSessionManager.addAdminSocket(socket);
-        deps.notifier.stateTo(socket, { isAdmin: true });
+        tellAdmin(deps, socket);
       }
       log.info('command', null, 'Device granted admin', { id });
       return DONE;
@@ -469,7 +474,7 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       if (typeof id !== 'string' || !deps.devices.revoke(id)) return refuse(RejectReason.INVALID_VALUE);
       for (const socket of connectionsOf(id, deps)) {
         deps.adminSessionManager.removeAdminSocket(socket);
-        deps.notifier.stateTo(socket, { isAdmin: false });
+        tellAdmin(deps, socket);
       }
       log.info('command', null, 'Device admin taken away', { id });
       return DONE;
@@ -483,6 +488,40 @@ export const COMMAND_IMPL: Partial<Record<CommandName, CommandSpec>> = {
       if (outcome === 'notListed') return refuse(RejectReason.INVALID_VALUE);
       if (outcome === 'connected') return refuse(RejectReason.DEVICE_CONNECTED);
       log.info('command', null, 'Device forgotten', { id });
+      return DONE;
+    },
+  },
+
+  sendChat: {
+    async run(args, deps, socket) {
+      const { id, text } = argsObject(args);
+      const draft = asDraft(id, text);
+      const device = deps.devices.deviceOf(socket.id);
+      if (!draft || !device?.hasKey) return refuse(RejectReason.INVALID_VALUE);
+      deps.chat.fromDevice(device, draft);
+      tellChat(deps, device.id);
+      return DONE;
+    },
+  },
+
+  sendChatTo: {
+    async run(args, deps) {
+      const { device: to, id, text } = argsObject(args);
+      const draft = asDraft(id, text);
+      const device = typeof to === 'string' ? deps.devices.get(to) : undefined;
+      if (!draft || !device?.showsChat) return refuse(RejectReason.INVALID_VALUE);
+      deps.chat.fromRoom(device, draft);
+      tellChat(deps, device.id);
+      return DONE;
+    },
+  },
+
+  confirmChat: {
+    async run(args, deps) {
+      const { device, upTo } = argsObject(args);
+      if (typeof device !== 'string' || typeof upTo !== 'string') return refuse(RejectReason.INVALID_VALUE);
+      if (!deps.chat.confirmUpTo(device, upTo)) return refuse(RejectReason.INVALID_VALUE);
+      tellChat(deps, device);
       return DONE;
     },
   },

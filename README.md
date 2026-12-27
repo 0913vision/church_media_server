@@ -47,6 +47,7 @@ missing or invalid one (no silent defaults). Copy `.env.example` and adjust.
 | `X32_REMOTE_PORT` | X32 OSC port | `10023` |
 | `MPV_LIBRARY_PATH` | libmpv shared library path | `/opt/homebrew/lib/libmpv.dylib` (macOS) · `/lib/arm-linux-gnueabihf/libmpv.so` (Pi) |
 | `STATE_FILE_PATH` | Where player preferences are persisted | `./data/state.json` |
+| `CHAT_FILE_PATH` | Where the chat between the app and the broadcast room is kept | `./data/chat.json` |
 | `NTP_PORT` | UDP port answering NTP with church time | `123` |
 
 ## Church time for other devices

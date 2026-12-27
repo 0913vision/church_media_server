@@ -269,6 +269,17 @@ class KnownDevice(TypedDict):
     firstSeen: str  # Instant it first connected
     lastSeen: str  # Instant it last connected or left
     connected: bool  # Whether it is connected now
+    showsChat: bool  # Whether it said at its last hello that it shows its person the chat: only such a device can be written to with sendChatTo, since anywhere else the message would never be read
+
+
+class ChatThread(TypedDict):
+    """
+    What one device and the broadcast room have written to each other, oldest
+    first, never empty.
+    """
+    device: str  # Device id, as in the devices attribute. Value to pass to sendChatTo and confirmChat.
+    name: str  # The device's name when the last message was written
+    messages: list[ChatMessage]
 
 
 class AppVersions(TypedDict):
@@ -396,6 +407,67 @@ When a scheduled flow's gate opens again. Written as an intent rather than a
 copied time, so moving the music moves the gate with it.
 """
 ScheduleUntil = ScheduleUntilMusic | ScheduleUntilClock
+
+
+class ChatMessageDevice(TypedDict):
+    """Written on the device."""
+    from: Literal["device"]
+    id: str  # The id the device sent it under
+    text: str
+    at: str  # Instant it reached the server
+    confirmed: bool  # Whether someone in the broadcast room has seen it: they confirmed it or wrote back
+
+
+class ChatMessageRoom(TypedDict):
+    """Written in the broadcast room, on any admin's screen."""
+    from: Literal["room"]
+    id: str  # The id the screen sent it under
+    text: str
+    at: str  # Instant it reached the server
+
+
+"""One message between a device and the broadcast room."""
+ChatMessage = ChatMessageDevice | ChatMessageRoom
+
+
+class OwnChatUnidentified(TypedDict):
+    """
+    This connection has not proved a device key, so the server cannot tell
+    whose messages it may see. sendChat is refused. A device that gave a key
+    gets its thread as soon as proveDevice succeeds.
+    """
+    kind: Literal["unidentified"]
+
+
+class OwnChatThread(TypedDict):
+    """
+    The device's messages, oldest first; an empty list is a device that has
+    written and been written nothing.
+    """
+    kind: Literal["thread"]
+    messages: list[ChatMessage]
+
+
+"""This connection's own chat with the broadcast room."""
+OwnChat = OwnChatUnidentified | OwnChatThread
+
+
+class RoomChatNotAdmin(TypedDict):
+    """
+    This connection is not an admin's, and other devices' messages are not
+    shown to it.
+    """
+    kind: Literal["notAdmin"]
+
+
+class RoomChatThreads(TypedDict):
+    """One thread per device that has messages, the one written in last first."""
+    kind: Literal["threads"]
+    threads: list[ChatThread]
+
+
+"""Every device's chat, as the broadcast room sees it."""
+RoomChat = RoomChatNotAdmin | RoomChatThreads
 
 
 class MusicEndUndecided(TypedDict):
@@ -858,6 +930,8 @@ class State(TypedDict):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
+    roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
@@ -888,6 +962,8 @@ class StatePatch(TypedDict, total=False):
     fadeInMs: float  # How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with.
     fadeOutMs: float  # How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts.
     devices: list[KnownDevice]  # Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin.
+    chat: OwnChat  # What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it.
+    roomChat: RoomChat  # Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it.
     appVersions: AppVersions  # Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only.
     countdownBuses: list[CountdownBus]  # Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it.
     volumePresets: list[VolumeMove]  # Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts.
@@ -1280,6 +1356,43 @@ class ForgetDeviceArgs(TypedDict):
     id: str  # Device id from the devices attribute
 
 
+class SendChatArgs(TypedDict):
+    """
+    Write to the broadcast room. The message has arrived once chat carries its
+    id; the same id sent again changes nothing, so a client that heard nothing
+    back sends it again as it was. Taken while the admin lock is held. Refused
+    with invalidValue for an id not of 1-64 characters, a text empty or longer
+    than 500 characters once trimmed, or a connection whose chat is
+    unidentified.
+    """
+    id: str  # An id the client makes, new for each message, such as a UUID
+    text: str
+
+
+class SendChatToArgs(TypedDict):
+    """
+    Write to one device from the broadcast room, whether it wrote first or
+    not. Everything the device has written counts as confirmed. The same id
+    sent again changes nothing. Refused with invalidValue for an id or a text
+    sendChat would refuse, or a device not in the devices list or whose
+    showsChat is false.
+    """
+    device: str  # Device id from the devices attribute
+    id: str  # An id the client makes, new for each message, such as a UUID
+    text: str
+
+
+class ConfirmChatArgs(TypedDict):
+    """
+    Tell a device that its messages have been seen, up to and including one.
+    Naming the last one on the screen keeps a message that arrives as it is
+    pressed from counting as seen. Refused with invalidValue for a message
+    that is not in the device's thread or is not the device's own.
+    """
+    device: str  # Device id from the thread
+    upTo: str  # Id of the last message seen
+
+
 class MoveVolumeArgs(TypedDict):
     """
     Move the volume to a level over a stretch of time, the way a hand slides a
@@ -1330,6 +1443,8 @@ ATTRIBUTES: dict[str, dict] = {
     "fadeInMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "fadeOutMs": {"access": "rw", "permission": "admin", "range": (500, 10000)},
     "devices": {"access": "ro"},
+    "chat": {"access": "ro"},
+    "roomChat": {"access": "ro"},
     "appVersions": {"access": "ro"},
     "countdownBuses": {"access": "ro"},
     "volumePresets": {"access": "rw", "permission": "admin"},
@@ -1364,6 +1479,9 @@ COMMANDS: dict[str, dict] = {
     "grantDeviceAdmin": {"permission": "admin"},
     "revokeDeviceAdmin": {"permission": "admin"},
     "forgetDevice": {"permission": "admin"},
+    "sendChat": {"permission": "any"},
+    "sendChatTo": {"permission": "admin"},
+    "confirmChat": {"permission": "admin"},
     "moveVolume": {"permission": "admin"},
 }
 
@@ -1393,6 +1511,7 @@ class HelloPayload(TypedDict):
     client: str  # Human-readable device name shown to the admin, e.g. '본당 태블릿'
     protocolVersion: float
     deviceKey: str | None  # The device's public key: an EC P-256 key as SPKI DER, base64, its private half kept where the app cannot read it out (Android Keystore). The device then proves it with proveDevice, and is known by it rather than by its name; until it does, it is not listed, and if it does not, it is listed by its name. Null, or left out by an app from before keys, for a device known by its name only.
+    showsChat: bool | None  # True when this client shows its person the chat attribute, so the broadcast room can write to it. Null, or left out, when it does not.
 
 
 class ReadPayload(TypedDict):

@@ -59,6 +59,8 @@ The server is modelled as a device that describes itself: it exposes attributes 
 | `fadeInMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade in takes, in milliseconds: the deck's play, and a run joining a track part-way. Set by an admin within its range and kept across restarts; a fade already under way keeps the length it began with. |
 | `fadeOutMs` | `number` (500–10000) | 읽기/쓰기 | admin | How long a fade out takes, in milliseconds: the deck's pause, and the deck taken from a song that is playing. Set by an admin within its range and kept across restarts. |
 | `devices` | `KnownDevice[]` | 읽기 전용 | — | Every device that has ever connected, one per key or, for a device without one, per name; most recently seen first, at most 100 — whether it is connected now, where from, when it was first and last seen, and whether it was granted admin. Kept across restarts. Read-only: devices are added by connecting and taken off by forgetDevice, and grantDeviceAdmin and revokeDeviceAdmin set admin. |
+| `chat` | `OwnChat` | 읽기 전용 | — | What this connection's device and the broadcast room have written to each other. Per-connection, so it is only ever sent to the device whose chat it is. Messages are kept 30 days, across restarts, the last 300 of each device. Read-only: sendChat adds to it. |
+| `roomChat` | `RoomChat` | 읽기 전용 | — | Every device's chat, for the broadcast room. Per-connection: an admin's connection gets every thread, on every change; any other gets notAdmin. Read-only: sendChatTo and confirmChat change it. |
 | `appVersions` | `AppVersions` | 읽기 전용 | — | Which version of the panel app the server has to give, for each device it is made for: what GET /apk/phone and GET /apk/tablet hand out. Read out of the APKs themselves and looked at again every few minutes, so a new release needs nothing but its APK. Read-only. |
 | `countdownBuses` | `CountdownBus[]` | 읽기 전용 | — | Every X32 bus a countdown may be heard on, in the desk's order, and which it goes to: the count and its notices sound on those buses and nowhere else. Kept across restarts. Read-only: setCountdownBuses changes it. |
 | `volumePresets` | `VolumeMove[]` | 읽기/쓰기 | admin | Volume moves an admin keeps at hand, in the order to show them, at most 6 — each run with moveVolume. Kept across restarts. |
@@ -339,6 +341,40 @@ Take a device off the devices list, its granted admin rights with it. A device t
 | --- | --- | --- |
 | `id` | `string` | Device id from the devices attribute |
 
+### `sendChat`
+
+권한: any
+
+Write to the broadcast room. The message has arrived once chat carries its id; the same id sent again changes nothing, so a client that heard nothing back sends it again as it was. Taken while the admin lock is held. Refused with invalidValue for an id not of 1-64 characters, a text empty or longer than 500 characters once trimmed, or a connection whose chat is unidentified.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | `string` | An id the client makes, new for each message, such as a UUID |
+| `text` | `string` |  |
+
+### `sendChatTo`
+
+권한: admin
+
+Write to one device from the broadcast room, whether it wrote first or not. Everything the device has written counts as confirmed. The same id sent again changes nothing. Refused with invalidValue for an id or a text sendChat would refuse, or a device not in the devices list or whose showsChat is false.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `device` | `string` | Device id from the devices attribute |
+| `id` | `string` | An id the client makes, new for each message, such as a UUID |
+| `text` | `string` |  |
+
+### `confirmChat`
+
+권한: admin
+
+Tell a device that its messages have been seen, up to and including one. Naming the last one on the screen keeps a message that arrives as it is pressed from counting as seen. Refused with invalidValue for a message that is not in the device's thread or is not the device's own.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `device` | `string` | Device id from the thread |
+| `upTo` | `string` | Id of the last message seen |
+
 ### `moveVolume`
 
 권한: admin
@@ -547,6 +583,17 @@ A device that has connected to this server, like a router's list of clients: one
 | `firstSeen` | `string` | Instant it first connected |
 | `lastSeen` | `string` | Instant it last connected or left |
 | `connected` | `boolean` | Whether it is connected now |
+| `showsChat` | `boolean` | Whether it said at its last hello that it shows its person the chat: only such a device can be written to with sendChatTo, since anywhere else the message would never be read |
+
+### ChatThread
+
+What one device and the broadcast room have written to each other, oldest first, never empty.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `device` | `string` | Device id, as in the devices attribute. Value to pass to sendChatTo and confirmChat. |
+| `name` | `string` | The device's name when the last message was written |
+| `messages` | `ChatMessage[]` |  |
 
 ### AppVersions
 
@@ -587,6 +634,7 @@ First message after connecting. Identifies the client and declares the protocol 
 | `client` | `string` | Human-readable device name shown to the admin, e.g. '본당 태블릿' |
 | `protocolVersion` | `number` |  |
 | `deviceKey` | `string \| null` | The device's public key: an EC P-256 key as SPKI DER, base64, its private half kept where the app cannot read it out (Android Keystore). The device then proves it with proveDevice, and is known by it rather than by its name; until it does, it is not listed, and if it does not, it is listed by its name. Null, or left out by an app from before keys, for a device known by its name only. |
+| `showsChat` | `boolean \| null` | True when this client shows its person the chat attribute, so the broadcast room can write to it. Null, or left out, when it does not. |
 
 ### `read`
 

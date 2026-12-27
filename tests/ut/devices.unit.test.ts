@@ -12,8 +12,8 @@ function book(kept: SeenDevice[] = []) {
   return { devices, saved, later, told: () => told };
 }
 
-const named = (name: string) => ({ id: `name:${name}`, name, hasKey: false });
-const keyed = (id: string, name: string) => ({ id: `key:${id}`, name, hasKey: true });
+const named = (name: string) => ({ id: `name:${name}`, name, hasKey: false, showsChat: false });
+const keyed = (id: string, name: string) => ({ id: `key:${id}`, name, hasKey: true, showsChat: true });
 
 describe('Every device that has connected', () => {
   test('one entry per device, connected while any of its sockets is open, most recent first', () => {
@@ -93,7 +93,7 @@ describe('Every device that has connected', () => {
   test('what was kept comes back, not connected, and is written down as it changes', () => {
     const kept: SeenDevice[] = [{
       id: 'key:aa', name: '효진의 S22', address: '192.168.0.140', firstSeen: '2026-12-01T09:00:00.000',
-      lastSeen: '2026-12-05T09:15:35.000', hasKey: true, admin: true,
+      lastSeen: '2026-12-05T09:15:35.000', hasKey: true, admin: true, showsChat: false,
     }];
     const { devices, saved } = book(kept);
     assert.deepEqual(devices.list(), [{ ...kept[0], connected: false }]);
