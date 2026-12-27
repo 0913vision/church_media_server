@@ -223,7 +223,7 @@ invoke {command: 'startScheduledFlow', args: {id: '<a calendar entry id>'}}
   input `unknown` is the X32 switched off or out of reach**, the test the app shows "음향 장비 응답 없음" by and the
   server refuses by, so a key drawn from it never disagrees with the server; the refusal covers the seconds before
   the reading lapses. A press refused is never kept: the X32 switched on again is not changed by it. The app says
-  "본당 음향을 예배와 동일하게 맞췄어요" when it is done.
+  "본당 음향을 예배와 동일하게 맞췄습니다" when it is done.
 - **외부입력's level** (no key asks for it yet): `invoke {command: 'setConsoleInputLevel', args: {input: 'ext', db}}`,
   `db` from −90 (the X32's −∞) to +10, for an input whose `console` entry has `adjustable: true` — only 외부입력, aux
   in 3 and 4 together. Gated and refused as x32 초기화 is; any other input, or a level outside that, is
