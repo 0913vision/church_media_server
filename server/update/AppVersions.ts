@@ -20,8 +20,8 @@ const UNKNOWN: AppVersion = { kind: 'unknown' };
  */
 class AppVersions {
   private readonly versions: Record<ApkVariant, AppVersion> = { phone: UNKNOWN, tablet: UNKNOWN };
-  /** What the file server said of the file last read, so an unchanged one is not read again. */
-  private readonly stamps = new Map<ApkVariant, string>();
+  /** The ETag of the file last read, so an unchanged one is not sent again; without one it is read each time. */
+  private readonly etags =new Map<ApkVariant, string>();
   private readonly timer: NodeJS.Timeout;
   /** Note(yoochan.kim): a file server that stays away is one log line, not one a check. */
   private readonly warned = new Set<ApkVariant>();
@@ -30,7 +30,7 @@ class AppVersions {
   private stopped = false;
 
   constructor(
-    private readonly request: (variant: ApkVariant, signal: AbortSignal) => Promise<Response>,
+    private readonly request: (variant: ApkVariant, signal: AbortSignal, etag?: string) => Promise<Response>,
     private readonly changed: () => void,
     private readonly timing: AppVersionsTiming,
   ) {
@@ -63,25 +63,21 @@ class AppVersions {
     this.asking = asking;
     const limit = setTimeout(() => asking.abort(new Error('Timed out')), this.timing.REQUEST_TIMEOUT_MS);
     try {
-      const answer = await this.request(variant, asking.signal);
-      if (!answer.ok) {
-        await answer.body?.cancel();
-        throw new Error(`File server answered ${answer.status}`);
-      }
-      const stamp = stampOf(answer.headers);
-      if (stamp !== null && stamp === this.stamps.get(variant)) {
-        await answer.body?.cancel();
-        return;
-      }
-      const version = readApkVersion(Buffer.from(await answer.arrayBuffer()));
-      if (stamp !== null) this.stamps.set(variant, stamp);
+      const answer = await this.request(variant, asking.signal, this.etags.get(variant));
+      if (answer.status === 304) return;
+      // Note(yoochan.kim): every answer is read to its end; the file server goes down when a download is cut off.
+      const file = Buffer.from(await answer.arrayBuffer());
+      if (!answer.ok) throw new Error(`File server answered ${answer.status}`);
+      const version = readApkVersion(file);
+      const etag = answer.headers.get('etag');
+      if (etag !== null) this.etags.set(variant, etag);
       this.warned.delete(variant);
       if (this.set(variant, { kind: 'known', ...version })) {
         log.info('apk', null, 'App version read', { variant, versionCode: version.versionCode, versionName: version.versionName });
       }
     } catch (error) {
       if (this.stopped) return;
-      this.stamps.delete(variant);
+      this.etags.delete(variant);
       this.set(variant, UNKNOWN);
       if (this.warned.has(variant)) return;
       this.warned.add(variant);
@@ -98,14 +94,6 @@ class AppVersions {
     this.changed();
     return true;
   }
-}
-
-/** Null when the file server says nothing that would change with the file, so it is read each time. */
-function stampOf(headers: Headers): string | null {
-  const etag = headers.get('etag');
-  const modified = headers.get('last-modified');
-  if (etag === null && modified === null) return null;
-  return [etag, modified, headers.get('content-length')].join(' ');
 }
 
 export default AppVersions;

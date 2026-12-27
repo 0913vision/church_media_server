@@ -15,14 +15,19 @@ const known = (versionCode: number, versionName: string) => ({ kind: 'known', ve
 // Note(yoochan.kim): longer than a test, so only the check it asks for runs.
 const TIMING = { CHECK_INTERVAL_MS: 60_000, REQUEST_TIMEOUT_MS: 100 };
 
-/** A file server whose files a test changes, counting the APKs read to their end. */
+/** A file server whose files a test changes, counting the APKs read to their end and those cut off. */
 function fileServer(files: Record<ApkVariant, { apk: Buffer; etag?: string } | null>) {
   const read: ApkVariant[] = [];
-  const request = async (variant: ApkVariant): Promise<Response> => {
+  const cut: ApkVariant[] = [];
+  const request = async (variant: ApkVariant, _signal: AbortSignal, etag?: string): Promise<Response> => {
     const file = files[variant];
     if (!file) return new Response('no', { status: 404 });
+    if (etag !== undefined && etag === file.etag) return new Response(null, { status: 304 });
     let sent = false;
     const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cut.push(variant);
+      },
       pull(controller) {
         if (sent) {
           read.push(variant);
@@ -35,7 +40,7 @@ function fileServer(files: Record<ApkVariant, { apk: Buffer; etag?: string } | n
     }, { highWaterMark: 0 });
     return new Response(body, { headers: file.etag ? { etag: file.etag } : {} });
   };
-  return { files, read, request };
+  return { files, read, cut, request };
 }
 
 async function settled(versions: InstanceType<typeof AppVersions>): Promise<void> {
@@ -72,6 +77,7 @@ describe('The versions the file server holds', () => {
     assert.deepEqual(versions.read(), { phone: known(5, '1.5.1'), tablet: known(6, '1.6.0') });
     assert.deepEqual(server.read, ['phone', 'tablet', 'tablet']);
     assert.equal(told, 3);
+    assert.deepEqual(server.cut, []);
     versions.dispose();
   });
 
