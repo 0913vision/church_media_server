@@ -238,6 +238,36 @@ function pyFields(fields, indent) {
   return rows.length ? rows : [`${indent}pass`];
 }
 
+/** Words Python keeps to itself, which a class body cannot have as a field. */
+const PY_KEYWORDS = new Set([
+  'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def', 'del',
+  'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal',
+  'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield',
+]);
+
+/** A TypedDict, by the call form when a field is a Python keyword ('from'): the name on the wire stays what it is. */
+function pyTypedDict(name, description, fields, tag = {}) {
+  const literals = Object.entries(tag).map(([field, value]) => [field, `Literal["${value}"]`]);
+  if (![...Object.keys(tag), ...Object.keys(fields)].some((field) => PY_KEYWORDS.has(field))) {
+    const rows = literals.map(([field, type]) => `    ${field}: ${type}`);
+    return [
+      `class ${name}(TypedDict):`,
+      ...pyDoc(description, '    '),
+      ...rows,
+      ...(rows.length && !Object.keys(fields).length ? [] : pyFields(fields, '    ')),
+    ];
+  }
+  return [
+    ...(description ? wrap(description, 76).map((line) => `# ${line}`) : []),
+    `${name} = TypedDict("${name}", {`,
+    ...literals.map(([field, type]) => `    "${field}": ${type},`),
+    // Note(yoochan.kim): the types as strings, since this form reads them at once and one may be declared further down.
+    ...Object.entries(fields).map(([field, { type, description: about }]) =>
+      `    "${field}": "${pyType(type)}",${about ? `  # ${about}` : ''}`),
+    '})',
+  ];
+}
+
 function generatePython() {
   const out = [];
   out.push(BANNER.map((line) => `# ${line}`).join('\n'), '');
@@ -254,9 +284,7 @@ function generatePython() {
   }
 
   for (const [name, def] of Object.entries(spec.types)) {
-    out.push('', '', `class ${name}(TypedDict):`);
-    out.push(...pyDoc(def.description, '    '));
-    out.push(...pyFields(def.fields, '    '));
+    out.push('', '', ...pyTypedDict(name, def.description, def.fields));
   }
 
   for (const [name, def] of unions) {
@@ -264,10 +292,7 @@ function generatePython() {
     for (const [tag, variant] of Object.entries(def.variants)) {
       const className = `${name}${pascal(tag)}`;
       variantNames.push(className);
-      out.push('', '', `class ${className}(TypedDict):`);
-      out.push(...pyDoc(variant.description, '    '));
-      out.push(`    ${def.discriminator}: Literal["${tag}"]`);
-      out.push(...Object.keys(variant.fields).length ? pyFields(variant.fields, '    ') : []);
+      out.push('', '', ...pyTypedDict(className, variant.description, variant.fields, { [def.discriminator]: tag }));
     }
     out.push('', '');
     out.push(...pyDoc(def.description, ''));
@@ -289,9 +314,7 @@ function generatePython() {
   out.push('    value: object');
 
   for (const [name, def] of commands) {
-    out.push('', '', `class ${pascal(name)}Args(TypedDict):`);
-    out.push(...pyDoc(def.description, '    '));
-    out.push(...pyFields(def.args, '    '));
+    out.push('', '', ...pyTypedDict(`${pascal(name)}Args`, def.description, def.args));
   }
 
   out.push('', '', 'class InvokeRequest(TypedDict):');
@@ -326,9 +349,7 @@ function generatePython() {
     for (const [event, def] of Object.entries(spec.events[direction])) {
       // Note(yoochan.kim): its payload is a type already declared above.
       if (def.payloadType) continue;
-      out.push('', '', `class ${pascal(event)}Payload(TypedDict):`);
-      out.push(...pyDoc(def.description, '    '));
-      out.push(...pyFields(def.payload, '    '));
+      out.push('', '', ...pyTypedDict(`${pascal(event)}Payload`, def.description, def.payload));
     }
   }
 

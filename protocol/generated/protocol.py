@@ -134,11 +134,12 @@ class Contact(TypedDict):
     phone: str  # Number to call, already formatted for display
 
 
-class ContactHours(TypedDict):
-    """One weekly stretch of church time a contact is on duty for."""
-    weekday: str  # The day it starts on: mon, tue, wed, thu, fri, sat, sun
-    from: str  # Wall-clock start, HH:MM
-    until: str  # Wall-clock end, HH:MM. At or before from is the next day; the same as from is refused.
+# One weekly stretch of church time a contact is on duty for.
+ContactHours = TypedDict("ContactHours", {
+    "weekday": "str",  # The day it starts on: mon, tue, wed, thu, fri, sat, sun
+    "from": "str",  # Wall-clock start, HH:MM
+    "until": "str",  # Wall-clock end, HH:MM. At or before from is the next day; the same as from is refused.
+})
 
 
 class ServiceContact(TypedDict):
@@ -477,21 +478,23 @@ copied time, so moving the music moves the gate with it.
 ScheduleUntil = ScheduleUntilMusic | ScheduleUntilClock
 
 
-class ChatMessageDevice(TypedDict):
-    """Written on the device."""
-    from: Literal["device"]
-    id: str  # The id the device sent it under
-    text: str
-    at: str  # Instant it reached the server
-    confirmed: bool  # Whether someone in the broadcast room has seen it: they confirmed it or wrote back
+# Written on the device.
+ChatMessageDevice = TypedDict("ChatMessageDevice", {
+    "from": Literal["device"],
+    "id": "str",  # The id the device sent it under
+    "text": "str",
+    "at": "str",  # Instant it reached the server
+    "confirmed": "bool",  # Whether someone in the broadcast room has seen it: they confirmed it or wrote back
+})
 
 
-class ChatMessageRoom(TypedDict):
-    """Written in the broadcast room, on any admin's screen."""
-    from: Literal["room"]
-    id: str  # The id the screen sent it under
-    text: str
-    at: str  # Instant it reached the server
+# Written in the broadcast room, on any admin's screen.
+ChatMessageRoom = TypedDict("ChatMessageRoom", {
+    "from": Literal["room"],
+    "id": "str",  # The id the screen sent it under
+    "text": "str",
+    "at": "str",  # Instant it reached the server
+})
 
 
 """One message between a device and the broadcast room."""
